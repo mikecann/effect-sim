@@ -146,22 +146,29 @@ export class FrameCatchUp {
   }
 
   private slice() {
-    // In one action, as a frame's autoruns would be, so the strings' computed
-    // values (a virtual string's pixels) are worked out once, not per LED.
-    runInAction(() => {
-      for (let ran = 0; ran < SLICE_FRAMES; ran++) {
-        let first: CatchUpTask | null = null;
-        for (const task of this.tasks)
-          if (!task.cancelled && task.next <= task.to)
-            if (!first || FrameCatchUp.before(task, first)) first = task;
-        if (!first) break;
-        first.run(first.next);
-        first.next++;
-      }
-    });
-    this.tasks = this.tasks.filter((t) => !t.cancelled && t.next <= t.to);
-    if (this.tasks.length > 0) this.later(() => this.slice());
-    else this.scheduled = false;
+    try {
+      // In one action, as a frame's autoruns would be, so the strings'
+      // computed values (a virtual string's pixels) are worked out once, not
+      // per LED.
+      runInAction(() => {
+        for (let ran = 0; ran < SLICE_FRAMES; ran++) {
+          let first: CatchUpTask | null = null;
+          for (const task of this.tasks)
+            if (!task.cancelled && task.next <= task.to)
+              if (!first || FrameCatchUp.before(task, first)) first = task;
+          if (!first) break;
+          // Moved past before it runs, so a frame that throws isn't run again.
+          const frame = first.next++;
+          first.run(frame);
+        }
+      });
+    } finally {
+      // Even when an effect threw, or `scheduled` would stay true and no
+      // later effect's frames would ever run. The error still goes up.
+      this.tasks = this.tasks.filter((t) => !t.cancelled && t.next <= t.to);
+      if (this.tasks.length > 0) this.later(() => this.slice());
+      else this.scheduled = false;
+    }
   }
 }
 
