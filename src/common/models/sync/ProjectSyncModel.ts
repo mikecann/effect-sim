@@ -408,7 +408,9 @@ export class ProjectSyncModel {
     const fresh = this.readServerData?.();
     if (!fresh) return;
     this.server = fresh;
-    this.mergeServer();
+    // The project's own row isn't in that data, and the server stores a
+    // project change as sent, so one in this batch is left as it is.
+    this.mergeServer({ skipProject: sent.has("projects") });
   }
 
   /** A refused project change: back to the server's, unless it was edited again since. */
@@ -460,7 +462,7 @@ export class ProjectSyncModel {
   }
 
   /** Takes the server's version of every row that has no unsaved edits. */
-  private mergeServer() {
+  private mergeServer({ skipProject = false } = {}) {
     const server = this.serverRows();
     const local = this.localRows();
     for (const id of new Set([
@@ -490,7 +492,7 @@ export class ProjectSyncModel {
       if (localJson !== serverRow?.json) this.adopt(id, serverRow);
     }
 
-    if (this.serverProject && !this.inFlight?.has("projects")) {
+    if (this.serverProject && !skipProject && !this.inFlight?.has("projects")) {
       const serverJson = stableStringify(projectFields(this.serverProject));
       if (
         this.baseProject === null ||
