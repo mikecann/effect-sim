@@ -273,7 +273,9 @@ export const hasParentCycle = (key: string, nodes: ProjectRows["nodes"]) => {
   const seen = new Set<string>([key]);
   let parent = nodes.get(key)?.parentId ?? null;
   while (parent !== null) {
-    if (seen.has(parent)) return true;
+    if (parent === key) return true;
+    // A loop further up that this node only hangs below.
+    if (seen.has(parent)) return false;
     seen.add(parent);
     parent = nodes.get(parent)?.parentId ?? null;
   }
