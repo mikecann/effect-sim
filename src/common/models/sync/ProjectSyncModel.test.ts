@@ -147,13 +147,16 @@ describe("ProjectSyncModel", () => {
   it("takes a row the server repaired from the client's own copy when the answer comes", async () => {
     // What the Convex client holds once the batch is in: the server kept
     // the label its own way (as it trims segments or drops props).
-    let clientData: ProjectData | undefined;
-    const { project, calls, label } = setup(() => clientData);
+    const client: { data?: ProjectData } = {};
+    const { project, calls, label } = setup(() => client.data);
     const a = project.findNode("a");
     if (a?.kind !== "folder") throw new Error("no a");
     a.setLabel("A1");
     await tick(SYNC_DEBOUNCE_MS);
-    clientData = data(folder("a", "A1 as the server keeps it"), folder("b", "B"));
+    client.data = data(
+      folder("a", "A1 as the server keeps it"),
+      folder("b", "B"),
+    );
     calls[0]?.resolve(ok(1));
     await tick(0);
     expect(
