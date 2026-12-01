@@ -122,6 +122,43 @@ describe("ProjectSyncModel", () => {
     expect(sync.hasUnsavedChanges()).toBe(false);
   });
 
+  it("keeps what it just saved until the server's new data arrives", async () => {
+    const { project, calls, label } = setup();
+    const a = project.findNode("a");
+    if (a?.kind !== "folder") throw new Error("no a");
+    a.setLabel("A1");
+    const c = project.createFolderNode({ label: "C" });
+    await tick(SYNC_DEBOUNCE_MS);
+    expect(calls).toHaveLength(1);
+    // Convex resolves the mutation before React hands the syncer the
+    // queries' new data, so the answer arrives with the old data still in.
+    calls[0]?.resolve(ok(2));
+    await tick(0);
+    expect(
+      label("a"),
+      "a saved edit was put back to the server's pre-save data when the answer came",
+    ).toBe("A1");
+    expect(
+      project.findNode(c.key),
+      "a row just created was removed (and later re-made as a new object) when the answer came",
+    ).toBe(c);
+  });
+
+  it("puts a refused project change back as the server has it", async () => {
+    const { project, calls } = setup();
+    project.setName("Shed");
+    await tick(SYNC_DEBOUNCE_MS);
+    expect(calls).toHaveLength(1);
+    calls[0]?.resolve({
+      ...ok(0),
+      rejected: [{ table: "projects", key: "", reason: "Not allowed." }],
+    });
+    await tick(0);
+    expect(project.name).toBe("House");
+    await tick(SYNC_DEBOUNCE_MS * 2);
+    expect(calls).toHaveLength(1);
+  });
+
   it("saveNow sends without waiting for the debounce and resolves once saved", async () => {
     const { project, sync, calls } = setup();
     const a = project.findNode("a");
