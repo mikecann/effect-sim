@@ -8,6 +8,7 @@ import {
   isFolder,
   findNodePath,
   getNodeAtPath,
+  isPathDescendantOf,
   listPatches,
   moveNode,
   type Patch,
@@ -194,6 +195,12 @@ export class NodesTreeUIModel {
             if (!parentNode || !isFolder(parentNode)) return [targetIndex];
             return [...parentPath, targetIndex];
           })();
+
+    // A folder dropped onto one of its own children has nowhere to go
+    // (moveNode would throw, and the drag would never end).
+    const source = getNodeAtPath(nodeTree, sourcePath);
+    if (source && isFolder(source) && isPathDescendantOf(targetPath, sourcePath))
+      return null;
 
     const newTree = moveNode({ tree: nodeTree, nodeId, path: targetPath });
     return listPatches(nodeTree, newTree);

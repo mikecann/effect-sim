@@ -92,7 +92,7 @@ export const getNodeAtPath = (
   return getNodeAtPath(node.children, rest);
 };
 
-const isPathDescendantOf = (
+export const isPathDescendantOf = (
   descendantPath: NodesTreePath,
   ancestorPath: NodesTreePath,
 ): boolean => {
