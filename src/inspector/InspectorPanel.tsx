@@ -6,6 +6,8 @@ import { TrackInspectorWrapper } from "../sequencer/inspector/inspector/TrackIns
 import { EventInspectorWrapper } from "../sequencer/inspector/inspector/EventInspectorWrapper";
 import { LoadingState } from "../sequencer/inspector/inspector/LoadingState";
 import PlaylistInspector from "./playlist/PlaylistInspector";
+import type { AllTrackEventModels } from "../../shared/models/sequencer";
+import type { SequenceModel } from "../../shared/models/sequencer/SequenceModel";
 
 export default function InspectorPanel() {
   const app = useApp();
@@ -21,8 +23,18 @@ export default function InspectorPanel() {
       </Stack>
     );
 
-  if (selectedEntity.kind === "event")
-    return <EventInspectorWrapper event={selectedEntity.event} />;
+  if (selectedEntity.kind === "event") {
+    const event = liveEvent(app, selectedEntity.event, selectedEntity.sequence);
+    if (!event)
+      return (
+        <Stack gap="md" p="md" style={{ height: "100%" }}>
+          <Text c="dimmed" size="sm" ta="center" py="xl">
+            Select something to inspect it
+          </Text>
+        </Stack>
+      );
+    return <EventInspectorWrapper event={event} />;
+  }
 
   if (selectedEntity.kind === "track")
     return <TrackInspectorWrapper track={selectedEntity.track} />;
@@ -59,3 +71,23 @@ export default function InspectorPanel() {
 
   return null;
 }
+
+/**
+ * The selected event as the project has it now. Taking the server's copy of
+ * a sequence (a save it changed, an edit from elsewhere) replaces its doc,
+ * which leaves the selected event model wrapping the old data: edits through
+ * it would never be saved or shown on the lights.
+ */
+const liveEvent = (
+  app: ReturnType<typeof useApp>,
+  event: AllTrackEventModels,
+  selectedSequence: SequenceModel,
+): AllTrackEventModels | null => {
+  const sequence =
+    app.project?.findSequence(selectedSequence.key) ?? selectedSequence;
+  const track = sequence.trackModels.find((t) => t.id === event.track.id);
+  const data = track?.data.events.find((e) => e.id === event.id);
+  if (!track || !data) return null;
+  if (data === event.data) return event;
+  return track.findEvent(event.id);
+};
