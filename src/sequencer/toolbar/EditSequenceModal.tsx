@@ -36,7 +36,10 @@ export default function EditSequenceModal({
           label="Number of Frames"
           value={sequence.numFrames}
           step={step}
-          onChange={(value) => sequence.setNumFrames(value as number)}
+          // Cleared, the field gives "", which would fail the whole save.
+          onChange={(value) => {
+            if (typeof value === "number") sequence.setNumFrames(value);
+          }}
           min={1}
           max={10000}
         />
