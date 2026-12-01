@@ -4,7 +4,7 @@ import { register } from "@convex-dev/state-machines/test";
 import schema from "./schema";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import type { NodeFields, SequenceFields } from "./editorSync";
+import { hasParentCycle, LIMITS, type NodeFields, type SequenceFields } from "./editorSync";
 import type { Infer } from "convex/values";
 import type { changeValidator } from "./editor";
 
@@ -531,6 +531,32 @@ describe("editor.sync", () => {
     vi.useRealTimers();
   });
 
+  test("a switch deleted, added back and deleted again before the purge runs leaves no live row", async () => {
+    vi.useFakeTimers();
+    const { t, sync } = await setup();
+    const switchDoc: NodeFields = {
+      kind: "switch",
+      name: "Sign",
+      icon,
+      ipAddress: "10.0.0.3",
+      parentId: null,
+      order: 0,
+    };
+    // The purge of a removed row is scheduled, and with fake timers it
+    // hasn't run yet, as when batches come close together.
+    await sync([{ table: "nodes", op: "create", key: "sw", doc: switchDoc }]);
+    await sync([{ table: "nodes", op: "delete", key: "sw" }]);
+    await sync([{ table: "nodes", op: "create", key: "sw", doc: switchDoc }]);
+    await sync([{ table: "nodes", op: "delete", key: "sw" }]);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const rows = await t.run((ctx) => ctx.db.query("switchStates").collect());
+    expect(
+      rows.map((r) => r.state.kind),
+      "the second delete found the old removed row first, so the re-added switch's row was never removed",
+    ).toEqual([]);
+    vi.useRealTimers();
+  });
+
   test("the project's name and settings save with the rest", async () => {
     const { t, sync, projectId } = await setup();
     await sync([
@@ -757,4 +783,32 @@ describe("editor.sync", () => {
     const stored = (await data()).sequences[0]?.tracks[0]?.events[0];
     expect(stored?.props).toEqual({ color: [1, 2, 3] });
   });
+});
+
+test("a node below a folder loop isn't itself in the loop", () => {
+  // B and C are each other's parent; A only hangs below them.
+  const nodes = new Map<string, NodeFields>([
+    ["a", folder("A", "b")],
+    ["b", folder("B", "c")],
+    ["c", folder("C", "b")],
+  ]);
+  expect(hasParentCycle("b", nodes)).toBe(true);
+  expect(hasParentCycle("c", nodes)).toBe(true);
+  expect(
+    hasParentCycle("a", nodes),
+    "a node merely below a loop was treated as inside one, so its own edit was rejected",
+  ).toBe(false);
+});
+
+test("a new project's name is kept within the name limit", async () => {
+  const { t } = await setup();
+  const long = await t.mutation(api.editor.createProject, {
+    token,
+    name: "x".repeat(LIMITS.name + 50),
+  });
+  const project = await t.run((ctx) => ctx.db.get("projects", long));
+  expect(
+    project?.name.length,
+    "createProject stored a name over the limit, so every later save of the project's settings is rejected",
+  ).toBe(LIMITS.name);
 });
