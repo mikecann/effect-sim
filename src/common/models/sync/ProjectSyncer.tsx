@@ -33,12 +33,18 @@ export const ProjectSyncer = ({
         (changes) => sync({ projectId: project._id, changes }),
         // Read when a batch is answered: the client's query results already
         // hold its writes, though React hasn't re-rendered with them yet.
-        () =>
-          convex
-            .watchQuery(api.functions.getDataForProject, {
-              projectId: project._id,
-            })
-            .localQueryResult(),
+        () => {
+          try {
+            return convex
+              .watchQuery(api.functions.getDataForProject, {
+                projectId: project._id,
+              })
+              .localQueryResult();
+          } catch {
+            // The query holds an error: the batch still went through.
+            return undefined;
+          }
+        },
       ),
   );
   useSwitchReporter(project);

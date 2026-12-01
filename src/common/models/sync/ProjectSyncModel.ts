@@ -373,6 +373,15 @@ export class ProjectSyncModel {
   /** A batch's answer: the sent rows are now the base, and refused ones go back to the server's. */
   private settle(sent: Map<string, string | null>, result: SyncResult) {
     this.inFlight = null;
+    // The server's rows as they are now, for refused rows to go back to and
+    // for rows the server repaired (a trimmed segment, a moved child, props
+    // it doesn't keep). Not this.server: Convex resolves the mutation before
+    // React hands applyServerData the new data, so that's from before the
+    // batch, and merging it would put back what was just saved and remove
+    // rows just created. The client's own copy already has the batch in.
+    // Without one, the next applyServerData does the merge.
+    const fresh = this.closed ? undefined : this.readServerData?.();
+    if (fresh) this.server = fresh;
     const outcomes = [...result.skipped, ...result.rejected];
     const refused = new Set(
       outcomes.map((r) => rowId(r.table as EditorTable, r.key)),
@@ -397,20 +406,11 @@ export class ProjectSyncModel {
       }
     }
     this.lastProblems = outcomes;
-    if (this.closed) return;
-    // The server may have repaired rows we sent (a trimmed segment, a moved
-    // child, props it doesn't keep); take its version of any row with no
-    // newer edits. Not from this.server: Convex resolves the mutation before
-    // React hands applyServerData the new data, so that's from before the
-    // batch, and merging it would put back what was just saved and remove
-    // rows just created. The client's own copy already has the batch in.
-    // Without one, the next applyServerData does this merge.
-    const fresh = this.readServerData?.();
     if (!fresh) return;
-    this.server = fresh;
-    // The project's own row isn't in that data, and the server stores a
-    // project change as sent, so one in this batch is left as it is.
-    this.mergeServer({ skipProject: sent.has("projects") });
+    // The project's own row isn't in that data (this.serverProject may be
+    // from before the batch), and the server stores a project change as
+    // sent, so the project is left to applyServerData.
+    this.mergeServer({ skipProject: true });
   }
 
   /** A refused project change: back to the server's, unless it was edited again since. */
