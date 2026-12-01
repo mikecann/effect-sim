@@ -293,7 +293,10 @@ export class ProjectSyncModel {
     if (this.closed) return this.drainOutbox();
     const changes = this.takeBatch();
     if (changes.length === 0) {
-      if (this.status.kind !== "error") this.setStatus({ kind: "saved" });
+      // Nothing differs from the server's rows, so nothing is unsaved, even
+      // after a batch failed (its edits were put back or went elsewhere).
+      this.failures = 0;
+      this.setStatus({ kind: "saved" });
       return;
     }
     const sent = new Map<string, string | null>();
@@ -365,14 +368,16 @@ export class ProjectSyncModel {
   /** A batch's answer: the sent rows are now the base, and refused ones go back to the server's. */
   private settle(sent: Map<string, string | null>, result: SyncResult) {
     this.inFlight = null;
+    const outcomes = [...result.skipped, ...result.rejected];
     const refused = new Set(
-      [...result.skipped, ...result.rejected].map((r) =>
-        rowId(r.table as EditorTable, r.key),
-      ),
+      outcomes.map((r) => rowId(r.table as EditorTable, r.key)),
     );
     for (const [id, json] of sent) {
       if (id === "projects") {
-        this.baseProject = json;
+        // The server reports a refused project change with an empty key.
+        if (outcomes.some((r) => r.table === "projects"))
+          this.revertProject(json);
+        else this.baseProject = json;
         continue;
       }
       if (refused.has(id)) {
@@ -386,11 +391,21 @@ export class ProjectSyncModel {
         this.seen.add(id);
       }
     }
-    this.lastProblems = [...result.skipped, ...result.rejected];
-    if (this.closed) return;
-    // The server may have repaired rows we sent (a trimmed segment, a moved
-    // child); take its version of any row with no newer edits.
-    this.mergeServer();
+    this.lastProblems = outcomes;
+    // No mergeServer here: Convex resolves the mutation before React hands
+    // over the queries' new data, so this.server is still from before the
+    // batch, and merging it would put back what was just saved (and remove
+    // rows just created). The new data follows at once (applyServerData),
+    // and that merge takes any row the server repaired.
+  }
+
+  /** A refused project change: back to the server's, unless it was edited again since. */
+  private revertProject(sentJson: string | null) {
+    if (!this.serverProject) return;
+    const server = projectFields(this.serverProject);
+    const editedSince = this.localProjectJson() !== sentJson;
+    this.baseProject = stableStringify(server);
+    if (!editedSince) this.project.doc = { ...this.project.doc, ...server };
   }
 
   /**
