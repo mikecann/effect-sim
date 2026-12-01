@@ -167,6 +167,22 @@ describe("ProjectSyncModel", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("keeps a saved project change while the client's data has no project row", async () => {
+    const client: { data?: ProjectData } = {};
+    const { project, calls } = setup(() => client.data);
+    project.setName("Shed");
+    await tick(SYNC_DEBOUNCE_MS);
+    client.data = data(folder("a", "A"), folder("b", "B"));
+    calls[0]?.resolve(ok(1));
+    await tick(0);
+    expect(
+      project.name,
+      "a saved project name went back to the old one when the answer came",
+    ).toBe("Shed");
+    await tick(SYNC_DEBOUNCE_MS * 2);
+    expect(calls).toHaveLength(1);
+  });
+
   it("puts a refused project change back as the server has it", async () => {
     const { project, calls } = setup();
     project.setName("Shed");
