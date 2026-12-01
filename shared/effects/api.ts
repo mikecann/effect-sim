@@ -157,14 +157,23 @@ export class FrameCatchUp {
             if (!task.cancelled && task.next <= task.to)
               if (!first || FrameCatchUp.before(task, first)) first = task;
           if (!first) break;
-          // Moved past before it runs, so a frame that throws isn't run again.
-          const frame = first.next++;
-          first.run(frame);
+          const task = first;
+          try {
+            task.run(task.next);
+          } catch (error) {
+            // Its effect starts over from what it last ran on the next frame,
+            // so one broken frame throws once a tick, not once per frame of
+            // a replay.
+            task.cancelled = true;
+            throw error;
+          }
+          task.next++;
         }
       });
     } finally {
       // Even when an effect threw, or `scheduled` would stay true and no
-      // later effect's frames would ever run. The error still goes up.
+      // later effect's frames would ever run. The error still goes up (HWIR
+      // exits on it and its supervisor restarts it).
       this.tasks = this.tasks.filter((t) => !t.cancelled && t.next <= t.to);
       if (this.tasks.length > 0) this.later(() => this.slice());
       else this.scheduled = false;

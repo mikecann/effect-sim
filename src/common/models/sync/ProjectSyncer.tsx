@@ -1,4 +1,4 @@
-import { useMutation } from "convex/react";
+import { useConvex, useMutation } from "convex/react";
 import { useEffect, useState } from "react";
 import { notifications } from "@mantine/notifications";
 import { reaction } from "mobx";
@@ -24,11 +24,21 @@ export const ProjectSyncer = ({
   serverDoc: Doc<"projects"> | null;
 }) => {
   const app = useApp();
+  const convex = useConvex();
   const sync = useMutation(api.editor.sync);
   const [model] = useState(
     () =>
-      new ProjectSyncModel(project, (changes) =>
-        sync({ projectId: project._id, changes }),
+      new ProjectSyncModel(
+        project,
+        (changes) => sync({ projectId: project._id, changes }),
+        // Read when a batch is answered: the client's query results already
+        // hold its writes, though React hasn't re-rendered with them yet.
+        () =>
+          convex
+            .watchQuery(api.functions.getDataForProject, {
+              projectId: project._id,
+            })
+            .localQueryResult(),
       ),
   );
   useSwitchReporter(project);

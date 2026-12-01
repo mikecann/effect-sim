@@ -89,6 +89,11 @@ export class ProjectSyncModel {
   constructor(
     private readonly project: ProjectModel,
     private readonly send: (changes: SyncChange[]) => Promise<SyncResult>,
+    /**
+     * The project's rows as the Convex client has them right now (its local
+     * query result), or undefined. See settle.
+     */
+    private readonly readServerData?: () => ProjectData | undefined,
   ) {
     makeObservable<ProjectSyncModel, "setStatus">(this, {
       status: observable,
@@ -375,7 +380,7 @@ export class ProjectSyncModel {
     for (const [id, json] of sent) {
       if (id === "projects") {
         // The server reports a refused project change with an empty key.
-        if (outcomes.some((r) => r.table === "projects"))
+        if (outcomes.some((r) => r.table === "projects") && !this.closed)
           this.revertProject(json);
         else this.baseProject = json;
         continue;
@@ -392,11 +397,18 @@ export class ProjectSyncModel {
       }
     }
     this.lastProblems = outcomes;
-    // No mergeServer here: Convex resolves the mutation before React hands
-    // over the queries' new data, so this.server is still from before the
-    // batch, and merging it would put back what was just saved (and remove
-    // rows just created). The new data follows at once (applyServerData),
-    // and that merge takes any row the server repaired.
+    if (this.closed) return;
+    // The server may have repaired rows we sent (a trimmed segment, a moved
+    // child, props it doesn't keep); take its version of any row with no
+    // newer edits. Not from this.server: Convex resolves the mutation before
+    // React hands applyServerData the new data, so that's from before the
+    // batch, and merging it would put back what was just saved and remove
+    // rows just created. The client's own copy already has the batch in.
+    // Without one, the next applyServerData does this merge.
+    const fresh = this.readServerData?.();
+    if (!fresh) return;
+    this.server = fresh;
+    this.mergeServer();
   }
 
   /** A refused project change: back to the server's, unless it was edited again since. */

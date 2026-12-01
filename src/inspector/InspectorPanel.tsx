@@ -83,11 +83,14 @@ const liveEvent = (
   event: AllTrackEventModels,
   selectedSequence: SequenceModel,
 ): AllTrackEventModels | null => {
-  const sequence =
-    app.project?.findSequence(selectedSequence.key) ?? selectedSequence;
-  const track = sequence.trackModels.find((t) => t.id === event.track.id);
-  const data = track?.data.events.find((e) => e.id === event.id);
-  if (!track || !data) return null;
-  if (data === event.data) return event;
-  return track.findEvent(event.id);
+  const sequence = app.project?.findSequence(selectedSequence.key);
+  if (!sequence) return null;
+  // On any track: dragging an event to another track keeps it selected.
+  for (const track of sequence.trackModels) {
+    const data = track.data.events.find((e) => e.id === event.id);
+    if (!data) continue;
+    if (data === event.data) return event;
+    return track.findEvent(event.id);
+  }
+  return null;
 };

@@ -49,14 +49,14 @@ type Pending = {
   reject: (e: unknown) => void;
 };
 
-const setup = () => {
+const setup = (readServerData?: () => ProjectData | undefined) => {
   const project = new ProjectModel(projectDoc);
   const calls: Pending[] = [];
   const send = (changes: SyncChange[]) =>
     new Promise<SyncResult>((resolve, reject) =>
       calls.push({ changes, resolve, reject }),
     );
-  const sync = new ProjectSyncModel(project, send);
+  const sync = new ProjectSyncModel(project, send, readServerData);
   sync.start();
   sync.applyServerData(
     data(folder("a", "A"), folder("b", "B")),
@@ -142,6 +142,26 @@ describe("ProjectSyncModel", () => {
       project.findNode(c.key),
       "a row just created was removed (and later re-made as a new object) when the answer came",
     ).toBe(c);
+  });
+
+  it("takes a row the server repaired from the client's own copy when the answer comes", async () => {
+    // What the Convex client holds once the batch is in: the server kept
+    // the label its own way (as it trims segments or drops props).
+    let clientData: ProjectData | undefined;
+    const { project, calls, label } = setup(() => clientData);
+    const a = project.findNode("a");
+    if (a?.kind !== "folder") throw new Error("no a");
+    a.setLabel("A1");
+    await tick(SYNC_DEBOUNCE_MS);
+    clientData = data(folder("a", "A1 as the server keeps it"), folder("b", "B"));
+    calls[0]?.resolve(ok(1));
+    await tick(0);
+    expect(
+      label("a"),
+      "a row the server stored differently wasn't taken, so the editor kept showing what it sent",
+    ).toBe("A1 as the server keeps it");
+    await tick(SYNC_DEBOUNCE_MS * 2);
+    expect(calls).toHaveLength(1);
   });
 
   it("puts a refused project change back as the server has it", async () => {

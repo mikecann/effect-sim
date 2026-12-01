@@ -186,14 +186,18 @@ Bun.serve({
       // Only the phone connected now: a socket it replaced can't fail or
       // answer its requests.
       if (ws !== phone) return;
-      let msg: PhoneInfo & { type: string; id?: number };
+      let parsed: unknown = null;
       try {
-        msg = JSON.parse(String(raw)) as typeof msg;
+        parsed = JSON.parse(String(raw));
       } catch {
-        // A throw here would stop the server, and the capture with it.
-        console.warn("phonecam: ignored a message that isn't JSON");
+        // Not JSON: dropped below.
+      }
+      // A throw here would stop the server, and the capture with it.
+      if (typeof parsed !== "object" || parsed === null) {
+        console.warn("phonecam: ignored a message that isn't a JSON object");
         return;
       }
+      const msg = parsed as PhoneInfo & { type: string; id?: number };
       if (msg.type === "info") {
         info = msg;
         console.log("phone:", JSON.stringify(msg));
