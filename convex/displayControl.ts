@@ -182,7 +182,9 @@ export const displayControl = defineMachine(
       request: async (_ctx, { state, event }) =>
         applying({
           isOn: event.isOn ?? state.settings.isOn,
-          brightness: clamp01(finiteOr(event.brightness, state.settings.brightness)),
+          brightness: clamp01(
+            finiteOr(event.brightness, state.settings.brightness),
+          ),
           mode: event.mode ?? state.settings.mode,
         }),
       map: async (_ctx, { state, event }) =>

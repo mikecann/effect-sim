@@ -235,7 +235,9 @@ export function MappingScene() {
   return (
     <>
       <ProposedLeds />
-      {tool && view && aspect ? <PhotoCamera aspect={aspect} view={view} /> : null}
+      {tool && view && aspect ? (
+        <PhotoCamera aspect={aspect} view={view} />
+      ) : null}
       {tool?.step.kind === "pickMesh" ? <HousePicker /> : null}
       {tool ? <PairMarkers tool={tool} /> : null}
     </>

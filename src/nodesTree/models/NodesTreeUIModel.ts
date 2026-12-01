@@ -199,7 +199,11 @@ export class NodesTreeUIModel {
     // A folder dropped onto one of its own children has nowhere to go
     // (moveNode would throw, and the drag would never end).
     const source = getNodeAtPath(nodeTree, sourcePath);
-    if (source && isFolder(source) && isPathDescendantOf(targetPath, sourcePath))
+    if (
+      source &&
+      isFolder(source) &&
+      isPathDescendantOf(targetPath, sourcePath)
+    )
       return null;
 
     const newTree = moveNode({ tree: nodeTree, nodeId, path: targetPath });

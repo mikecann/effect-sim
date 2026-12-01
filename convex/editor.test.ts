@@ -4,7 +4,12 @@ import { register } from "@convex-dev/state-machines/test";
 import schema from "./schema";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { hasParentCycle, LIMITS, type NodeFields, type SequenceFields } from "./editorSync";
+import {
+  hasParentCycle,
+  LIMITS,
+  type NodeFields,
+  type SequenceFields,
+} from "./editorSync";
 import type { Infer } from "convex/values";
 import type { changeValidator } from "./editor";
 
