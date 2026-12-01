@@ -183,10 +183,17 @@ Bun.serve({
       if (said) ws.send(JSON.stringify({ type: "say", ...said }));
     },
     message(ws, raw) {
-      const msg = JSON.parse(String(raw)) as PhoneInfo & {
-        type: string;
-        id?: number;
-      };
+      // Only the phone connected now: a socket it replaced can't fail or
+      // answer its requests.
+      if (ws !== phone) return;
+      let msg: PhoneInfo & { type: string; id?: number };
+      try {
+        msg = JSON.parse(String(raw)) as typeof msg;
+      } catch {
+        // A throw here would stop the server, and the capture with it.
+        console.warn("phonecam: ignored a message that isn't JSON");
+        return;
+      }
       if (msg.type === "info") {
         info = msg;
         console.log("phone:", JSON.stringify(msg));
