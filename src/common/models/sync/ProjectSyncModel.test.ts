@@ -183,6 +183,29 @@ describe("ProjectSyncModel", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("puts a refused row back as the server has it now, not as it was", async () => {
+    const client: { data?: ProjectData } = {};
+    const { project, calls, label } = setup(() => client.data);
+    const b = project.findNode("b");
+    if (b?.kind !== "folder") throw new Error("no b");
+    b.setLabel("B1");
+    await tick(SYNC_DEBOUNCE_MS);
+    // Meanwhile another tab deleted b, and b was edited again here.
+    b.setLabel("B2");
+    client.data = data(folder("a", "A"));
+    calls[0]?.resolve({
+      ...ok(0),
+      skipped: [{ table: "nodes", key: "b", reason: "It was deleted." }],
+    });
+    await tick(0);
+    expect(
+      label("b"),
+      "a row deleted elsewhere was kept (from the old data) and sent again",
+    ).toBeUndefined();
+    await tick(SYNC_DEBOUNCE_MS * 2);
+    expect(calls).toHaveLength(1);
+  });
+
   it("puts a refused project change back as the server has it", async () => {
     const { project, calls } = setup();
     project.setName("Shed");
