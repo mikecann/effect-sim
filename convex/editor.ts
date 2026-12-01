@@ -328,25 +328,28 @@ const writeRows = async (
       await removeSwitchState(ctx, projectId, key);
 };
 
-const findSwitchState = (
+// Skips a removed row still waiting for its purge, so a switch re-added in
+// that window is found (and removed again) rather than shadowed by it.
+const findSwitchState = async (
   ctx: MutationCtx,
   projectId: Id<"projects">,
   nodeKey: string,
-) =>
-  ctx.db
+) => {
+  const rows = await ctx.db
     .query("switchStates")
     .withIndex("by_project_node", (q) =>
       q.eq("projectId", projectId).eq("nodeKey", nodeKey),
     )
-    .first();
+    .collect();
+  return rows.find((row) => row.state.kind !== "removed") ?? null;
+};
 
 const addSwitchState = async (
   ctx: MutationCtx,
   projectId: Id<"projects">,
   nodeKey: string,
 ) => {
-  const existing = await findSwitchState(ctx, projectId, nodeKey);
-  if (existing && existing.state.kind !== "removed") return;
+  if (await findSwitchState(ctx, projectId, nodeKey)) return;
   await switchState.create(ctx, { projectId, nodeKey }, { type: "ADD" });
 };
 
@@ -356,7 +359,7 @@ const removeSwitchState = async (
   nodeKey: string,
 ) => {
   const row = await findSwitchState(ctx, projectId, nodeKey);
-  if (!row || row.state.kind === "removed") return;
+  if (!row) return;
   await switchState.send(ctx, row._id, { type: "REMOVE" });
   await ctx.scheduler.runAfter(0, internal.editor.purgeSwitchState, {
     id: row._id,
@@ -380,7 +383,8 @@ export const createProject = editorMutation({
   returns: v.id("projects"),
   handler: async (ctx, { name }) =>
     await ctx.db.insert("projects", {
-      name: name.trim() || "My Project",
+      // Within the limit, or every later save of its settings is refused.
+      name: name.trim().slice(0, LIMITS.name) || "My Project",
       settings: { nightMode: false, lightsOnTop: false, stringLedSize: 0.1 },
     }),
 });

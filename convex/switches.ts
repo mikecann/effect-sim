@@ -15,13 +15,15 @@ const getRow = async (
   projectId: Id<"projects">,
   nodeKey: string,
 ) => {
-  const row = await ctx.db
+  const rows = await ctx.db
     .query("switchStates")
     .withIndex("by_project_node", (q) =>
       q.eq("projectId", projectId).eq("nodeKey", nodeKey),
     )
-    .first();
-  if (!row || row.state.kind === "removed")
+    .collect();
+  // Not a removed row still waiting for its purge (convex/editor.ts).
+  const row = rows.find((r) => r.state.kind !== "removed");
+  if (!row)
     throw new ConvexError({
       code: "NOT_FOUND",
       message: `There's no switch ${nodeKey} in this project.`,
