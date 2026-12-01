@@ -41,8 +41,13 @@ export const HeadlessLedDataDispatcher = observer(
 
     useFrame(() => {
       // Off is brightness 0: keep sending black frames, as WLED goes back to
-      // its own effect a few seconds after DDP data stops.
-      const factor = app.isOn ? app.brightness : 0;
+      // its own effect a few seconds after DDP data stops. Nothing to play
+      // (the mode's playlist or sequence was deleted, or the playlist is
+      // empty) is black too: the strings' data still holds the last frame
+      // the old effects drew.
+      const playing =
+        app.isOn && app.playlist !== null && app.playlist.sequences.length > 0;
+      const factor = playing ? app.brightness : 0;
       const fade = app.crossfade;
       for (const [key, stringData] of ledDataStore.stringsMap) {
         const link = app.links.get(key);
