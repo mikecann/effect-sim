@@ -36,8 +36,21 @@ export default function InspectorPanel() {
     return <EventInspectorWrapper event={event} />;
   }
 
-  if (selectedEntity.kind === "track")
-    return <TrackInspectorWrapper track={selectedEntity.track} />;
+  if (selectedEntity.kind === "track") {
+    // As the project has it now, like the event below.
+    const track = app.project
+      ?.findSequence(selectedEntity.track.sequence.key)
+      ?.trackModels.find((t) => t.id === selectedEntity.track.id);
+    if (!track)
+      return (
+        <Stack gap="md" p="md" style={{ height: "100%" }}>
+          <Text c="dimmed" size="sm" ta="center" py="xl">
+            Select something to inspect it
+          </Text>
+        </Stack>
+      );
+    return <TrackInspectorWrapper track={track} />;
+  }
 
   // Single node selection
   if (selectedEntity.kind === "node")
@@ -73,7 +86,7 @@ export default function InspectorPanel() {
 }
 
 /**
- * The selected event as the project has it now. Taking the server's copy of
+ * The selected event (or track, above) as the project has it now. Taking the server's copy of
  * a sequence (a save it changed, an edit from elsewhere) replaces its doc,
  * which leaves the selected event model wrapping the old data: edits through
  * it would never be saved or shown on the lights.
