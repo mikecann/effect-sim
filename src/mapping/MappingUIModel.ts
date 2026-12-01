@@ -33,6 +33,13 @@ export type ViewAlignment = {
 };
 
 /**
+ * A session's view, as the alignments know it. A view's photo is a new
+ * storage file each time it's uploaded, so it tells a re-upload, a recapture
+ * or a new session's view of the same name from the photo that was lined up.
+ */
+export type AlignableView = { name: string; photo: string };
+
+/**
  * Lining a mapping session's photos up with the house: how a photo is shown,
  * the camera found for each view, and what each proposed LED was based on.
  * The tool itself (which view, picking points) is the editor's tool state
@@ -44,8 +51,8 @@ export class MappingUIModel {
   alignMode: AlignMode = "points";
   /** Whether the found LEDs' dots show on the photo. */
   showCapturedDots = true;
-  /** Each view's camera, by view name, once solved or taken from the 3D view. */
-  alignments = new Map<string, ViewAlignment>();
+  /** Each view's camera, by view name, once solved or taken from the 3D view, with the photo it was lined up on. */
+  alignments = new Map<string, ViewAlignment & { photo: string }>();
   /** The 3D view follows the open photo's camera (else it moves freely). */
   cameraLocked = false;
   solveError: string | null = null;
@@ -80,12 +87,17 @@ export class MappingUIModel {
     this.view = view;
   }
 
-  alignmentOf(viewName: string): ViewAlignment | null {
-    return this.alignments.get(viewName) ?? null;
+  /** The view's camera, if it was lined up on the photo it has now. */
+  alignmentOf(view: AlignableView): ViewAlignment | null {
+    const alignment = this.alignments.get(view.name);
+    return alignment?.photo === view.photo ? alignment : null;
   }
 
-  private align(viewName: string, alignment: ViewAlignment) {
-    this.alignments = new Map(this.alignments).set(viewName, alignment);
+  private align(view: AlignableView, alignment: ViewAlignment) {
+    this.alignments = new Map(this.alignments).set(view.name, {
+      ...alignment,
+      photo: view.photo,
+    });
     this.solveError = null;
   }
 
@@ -98,7 +110,7 @@ export class MappingUIModel {
   }
 
   /** Fits a view's camera to the pairs picked on its photo, starting from the 3D view. */
-  solve(viewName: string, pairs: PointPair[], aspect: number) {
+  solve(view: AlignableView, pairs: PointPair[], aspect: number) {
     try {
       const result = solvePose(pairs, {
         aspect,
@@ -109,7 +121,7 @@ export class MappingUIModel {
         this.solveError = problem;
         return;
       }
-      this.align(viewName, { pose: result.pose, rmsError: result.rmsError });
+      this.align(view, { pose: result.pose, rmsError: result.rmsError });
       this.handFovDeg = result.pose.fovDeg;
       this.cameraLocked = true;
     } catch (error) {
@@ -118,9 +130,9 @@ export class MappingUIModel {
   }
 
   /** Takes the 3D view as it is now as the photo's camera (lining up by hand). */
-  useView(viewName: string, aspect: number) {
+  useView(view: AlignableView, aspect: number) {
     if (!this.view) return;
-    this.align(viewName, { pose: this.view.readPose(aspect), rmsError: null });
+    this.align(view, { pose: this.view.readPose(aspect), rmsError: null });
   }
 
   setSources(sources: Map<string, LedSource[]>) {

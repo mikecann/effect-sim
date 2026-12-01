@@ -19,6 +19,7 @@ import {
 import { colorForSource } from "./confidence";
 import { sourcesFromViews } from "./projectLeds";
 import { useLatestSession, useView, useViews } from "./useMappingData";
+import type { AlignableView } from "./MappingUIModel";
 
 const CLICK_SLOP_PX = 5;
 
@@ -30,10 +31,10 @@ const perspective = (camera: THREE.Camera) =>
 /** Keeps the view's camera on the photo's while it's locked, and lends it to the mapping tools. */
 function PhotoCamera({
   aspect,
-  viewName,
+  view,
 }: {
   aspect: number;
-  viewName: string;
+  view: AlignableView;
 }) {
   const mapping = useApp().mapping;
   const get = useThree((s) => s.get);
@@ -82,7 +83,7 @@ function PhotoCamera({
   // Locked, the view sits where the photo's camera did. Free, it keeps the
   // photo's field of view as set by hand, so what lines up is what's kept.
   useFrame(({ camera: frameCamera, size }) => {
-    const pose = mapping.alignmentOf(viewName)?.pose;
+    const pose = mapping.alignmentOf(view)?.pose;
     const camera = perspective(frameCamera);
     if (!camera) return;
     const rect = photoRect(size.width, size.height, aspect);
@@ -234,9 +235,7 @@ export function MappingScene() {
   return (
     <>
       <ProposedLeds />
-      {tool && aspect ? (
-        <PhotoCamera aspect={aspect} viewName={tool.viewName} />
-      ) : null}
+      {tool && view && aspect ? <PhotoCamera aspect={aspect} view={view} /> : null}
       {tool?.step.kind === "pickMesh" ? <HousePicker /> : null}
       {tool ? <PairMarkers tool={tool} /> : null}
     </>

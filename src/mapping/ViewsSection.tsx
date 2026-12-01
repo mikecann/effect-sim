@@ -34,7 +34,7 @@ function AlignControls({
   const app = useApp();
   const mapping = app.mapping;
   const aspect = view.imageWidth / view.imageHeight;
-  const alignment = mapping.alignmentOf(view.name);
+  const alignment = mapping.alignmentOf(view);
   const next = tool.pairs.length + 1;
 
   return (
@@ -93,7 +93,7 @@ function AlignControls({
             <Button
               size="xs"
               disabled={tool.pairs.length < 4}
-              onClick={() => mapping.solve(view.name, tool.pairs, aspect)}
+              onClick={() => mapping.solve(view, tool.pairs, aspect)}
             >
               Solve camera ({tool.pairs.length})
             </Button>
@@ -147,7 +147,7 @@ function AlignControls({
             onChange={(v) => mapping.setHandFov(v)}
             label={(v) => `${v}°`}
           />
-          <Button size="xs" onClick={() => mapping.useView(view.name, aspect)}>
+          <Button size="xs" onClick={() => mapping.useView(view, aspect)}>
             Use this view
           </Button>
         </>
@@ -191,7 +191,7 @@ function ViewCard({
     app.tool.viewName === view.name
       ? app.tool
       : null;
-  const alignment = app.mapping.alignmentOf(view.name);
+  const alignment = app.mapping.alignmentOf(view);
   const coverage = viewCoverage(view).filter((c) => c.seen > 0);
   const seen = coverage.reduce((n, c) => n + c.seen, 0);
   const nameOf = (key: string) => app.project?.findString(key)?.name ?? key;
@@ -266,7 +266,7 @@ export function ViewsSection({
   const mapping = app.mapping;
   const solved = useMutation(api.mapping.solved);
   const aligned: AlignedView[] = views.flatMap((view) => {
-    const alignment = mapping.alignmentOf(view.name);
+    const alignment = mapping.alignmentOf(view);
     return alignment
       ? [{ name: view.name, pose: alignment.pose, strings: view.strings }]
       : [];
