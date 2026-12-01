@@ -51,9 +51,14 @@ export default function CreateSequenceModal({
           value={newSequence.numFrames}
           step={step}
           // Cleared, the field gives "", which would fail the whole save, and
-          // a part-typed 0 or 10.5 would get the sequence refused.
+          // a part-typed 0, 10.5 or over max (it only clamps on blur) would get
+          // the sequence refused.
           onChange={(value) => {
-            if (Number.isInteger(value) && Number(value) >= 1)
+            if (
+              Number.isInteger(value) &&
+              Number(value) >= 1 &&
+              Number(value) <= 10000
+            )
               newSequence.setNumFrames(Number(value));
           }}
           min={1}

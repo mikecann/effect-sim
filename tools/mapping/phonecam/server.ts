@@ -205,14 +205,22 @@ Bun.serve({
         pendingCommands.get(msg.id)?.(msg);
         pendingCommands.delete(msg.id);
       } else if (msg.type === "reply") {
-        const text = String(msg.text ?? "").trim().slice(0, MAX_TEXT);
+        const text = (typeof msg.text === "string" ? msg.text : "")
+          .trim()
+          .slice(0, MAX_TEXT);
         if (!text) return;
         replies.push({ id: nextReplyId++, text, at: Date.now() });
         if (replies.length > 200) replies.shift();
         console.log("reply:", text);
         for (const wake of [...replyWaiters]) wake();
       } else if (msg.type === "snapError" && msg.id !== undefined) {
-        pendingSnaps.get(msg.id)?.reject(new Error(String(msg.error)));
+        pendingSnaps
+          .get(msg.id)
+          ?.reject(
+            new Error(
+              typeof msg.error === "string" ? msg.error : "The phone couldn't snap.",
+            ),
+          );
         pendingSnaps.delete(msg.id);
       }
     },
