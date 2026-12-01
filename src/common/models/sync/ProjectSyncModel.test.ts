@@ -159,6 +159,25 @@ describe("ProjectSyncModel", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("says saved when nothing is left to send after a failed batch", async () => {
+    const { project, sync, calls } = setup();
+    const a = project.findNode("a");
+    if (a?.kind !== "folder") throw new Error("no a");
+    a.setLabel("A1");
+    await tick(SYNC_DEBOUNCE_MS);
+    calls[0]?.reject(new Error("Server Error"));
+    await tick(0);
+    expect(sync.status.kind).toBe("error");
+    // Put back as the server has it: there's nothing to save now.
+    a.setLabel("A");
+    await tick(SYNC_DEBOUNCE_MS);
+    expect(calls).toHaveLength(1);
+    expect(
+      sync.status,
+      "the status stayed 'Not saved' with nothing left to save, and Retry did nothing",
+    ).toEqual({ kind: "saved" });
+  });
+
   it("saveNow sends without waiting for the debounce and resolves once saved", async () => {
     const { project, sync, calls } = setup();
     const a = project.findNode("a");
