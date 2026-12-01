@@ -84,7 +84,11 @@ const setup = () => {
       } as unknown as Doc<"nodes">,
     ],
     sequences: [solid("red", RED), solid("green", GREEN)],
-    playlists: [playlist("reds", "red"), playlist("greens", "green")],
+    playlists: [
+      playlist("reds", "red"),
+      playlist("greens", "green"),
+      { ...playlist("empty", "red"), sequenceIds: [] },
+    ],
   });
 
   const app = new HWIRAppModel({
@@ -189,5 +193,33 @@ describe("confirming a display change", () => {
     expect(back.shown).toBe(false);
     expect(await untilShown(t, back)).toBe(true);
     expect(colorOf(back.lastAtShow)).toEqual(GREEN);
+  });
+});
+
+describe("nothing to play", () => {
+  const black = Array(LEDS * 3).fill(0);
+
+  it("sends black when the mode's playlist is gone, not the last frame drawn", async () => {
+    const t = setup();
+    expect(await untilShown(t, t.change(on("reds")))).toBe(true);
+    // The remote's mode points at a playlist that was deleted in the editor.
+    const gone = t.change(on("deleted"));
+    expect(await untilShown(t, gone)).toBe(true);
+    expect(
+      gone.lastAtShow,
+      "with nothing to play, the lights froze on the last frame instead of going black",
+    ).toEqual(black);
+  });
+
+  it("sends black when the playlist is empty, not the last frame drawn", async () => {
+    const t = setup();
+    expect(await untilShown(t, t.change(on("reds")))).toBe(true);
+    const empty = t.change(on("empty"));
+    expect(await untilShown(t, empty)).toBe(true);
+    await t.tick();
+    expect(
+      t.sent[t.sent.length - 1],
+      "with nothing to play, the lights froze on the last frame instead of going black",
+    ).toEqual(black);
   });
 });
