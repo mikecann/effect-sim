@@ -182,7 +182,7 @@ export const displayControl = defineMachine(
       request: async (_ctx, { state, event }) =>
         applying({
           isOn: event.isOn ?? state.settings.isOn,
-          brightness: clamp01(event.brightness ?? state.settings.brightness),
+          brightness: clamp01(finiteOr(event.brightness, state.settings.brightness)),
           mode: event.mode ?? state.settings.mode,
         }),
       map: async (_ctx, { state, event }) =>
@@ -216,6 +216,11 @@ export const displayControl = defineMachine(
 );
 
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
+
+// NaN gets through clamp01 (Math.max(0, NaN) is NaN) and would dim every
+// pixel to black, so a brightness that isn't a number keeps the old one.
+const finiteOr = (n: number | undefined, fallback: number) =>
+  n !== undefined && Number.isFinite(n) ? n : fallback;
 
 const applying = (settings: DisplaySettings) => ({
   kind: "applying" as const,
