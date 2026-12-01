@@ -340,7 +340,8 @@ const findSwitchState = async (
     .withIndex("by_project_node", (q) =>
       q.eq("projectId", projectId).eq("nodeKey", nodeKey),
     )
-    .collect();
+    // At most this one and a removed one waiting for its purge.
+    .take(10);
   return rows.find((row) => row.state.kind !== "removed") ?? null;
 };
 

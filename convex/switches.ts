@@ -20,7 +20,7 @@ const getRow = async (
     .withIndex("by_project_node", (q) =>
       q.eq("projectId", projectId).eq("nodeKey", nodeKey),
     )
-    .collect();
+    .take(10);
   // Not a removed row still waiting for its purge (convex/editor.ts).
   const row = rows.find((r) => r.state.kind !== "removed");
   if (!row)
