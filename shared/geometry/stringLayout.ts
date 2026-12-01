@@ -215,11 +215,16 @@ export const virtualStringPositions = (
   return positions;
 };
 
-/** The box around some points, or null when there are none. */
+const isFinitePoint = (p: Point3) =>
+  Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z);
+
+/** The box around some (finite) points, or null when there are none. */
 export const boundsOf = (points: Iterable<Point3 | null>): Bounds | null => {
   let bounds: Bounds | null = null;
   for (const p of points) {
-    if (!p) continue;
+    // A NaN or infinite position would spread to the whole box, and every
+    // LED's normalised position with it.
+    if (!p || !isFinitePoint(p)) continue;
     if (!bounds) {
       bounds = { min: { ...p }, max: { ...p } };
       continue;
