@@ -11,11 +11,18 @@ import type {
 import { ProjectModel } from "../shared/models/ProjectModel";
 import { HWIRAppModel } from "./models/HWIRAppModel";
 import { logger } from "./utils/logger";
-import { plugConfigured, readPlug, switchPlug } from "./homeAssistant";
+import {
+  plugConfigured,
+  readPlug,
+  readSchedule,
+  switchPlug,
+  writeSchedule,
+} from "./homeAssistant";
 import { hwirToken } from "./token";
 import { readCommit } from "./utils/commit";
 import { HEARTBEAT_INTERVAL_MS } from "../convex/hwirPresence";
 import { followPlug, PlugSwitcher, type PlugStatus } from "./display/plug";
+import { ScheduleSync } from "./display/schedule";
 
 type TokenMutation = FunctionReference<
   "mutation",
@@ -261,6 +268,65 @@ const usePlugFollower = (
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one 10 s check for HWIR's life; it reads the latest control through a ref.
   }, []);
+};
+
+/**
+ * When the lights come on and go off (display/schedule.ts): saves the
+ * phone's changes to Home Assistant and, every 10 s, reports Home
+ * Assistant's times when they change. Only in playlist mode with Home
+ * Assistant set up, like the plug.
+ */
+export const useLightsSchedule = (model: HWIRAppModel) => {
+  const { projectId, playlistId } = model.startupSettings;
+  const active = plugConfigured && Boolean(playlistId);
+  const row = useQuery(api.display.schedule, active ? { projectId } : "skip");
+  const seen = useHwirMutation(api.display.scheduleSeen);
+  const saved = useHwirMutation(api.display.scheduleSaved);
+  const notSaved = useHwirMutation(api.display.scheduleNotSaved);
+  const [sync] = useState(
+    () =>
+      new ScheduleSync({
+        read: readSchedule,
+        write: writeSchedule,
+        seen: (reading) => {
+          logger.info(
+            `Lights times in Home Assistant: on at ${reading.schedule.onAt === "sunset" ? "sunset" : reading.schedule.onTime}, off at ${reading.schedule.offTime}`,
+          );
+          return seen({ projectId, ...reading });
+        },
+        saved: (requestedAt, reading) => {
+          logger.info(
+            `Saved the phone's lights times: on at ${reading.schedule.onAt === "sunset" ? "sunset" : reading.schedule.onTime}, off at ${reading.schedule.offTime}`,
+          );
+          return saved({ projectId, requestedAt, ...reading });
+        },
+        notSaved: (requestedAt, error) => {
+          logger.error(error);
+          return notSaved({ projectId, requestedAt, error });
+        },
+      }),
+  );
+
+  useEffect(() => {
+    sync
+      .changed(row)
+      .catch((e) => logger.error(`Error saving the lights times: ${e}`));
+  }, [sync, row]);
+
+  useEffect(() => {
+    if (!active) return;
+    const check = () => {
+      sync
+        .check()
+        .catch((e) => logger.error(`Error reading the lights times: ${e}`));
+    };
+    const first = setTimeout(check, 2_000);
+    const timer = setInterval(check, 10_000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }, [sync, active]);
 };
 
 /**

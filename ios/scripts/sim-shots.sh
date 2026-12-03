@@ -32,3 +32,8 @@ for state in on off applying offline; do
   xcrun simctl io "$SIM" screenshot "$OUT/$state.png" >/dev/null 2>&1
   echo "$OUT/$state.png"
 done
+# The on and off times card with a set on time.
+xcrun simctl launch --terminate-running-process "$SIM" com.mikecann.lights -mockState on -mockSchedule time >/dev/null
+sleep 3
+xcrun simctl io "$SIM" screenshot "$OUT/schedule-time.png" >/dev/null 2>&1
+echo "$OUT/schedule-time.png"

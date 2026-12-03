@@ -81,3 +81,75 @@ extension Array where Element == DisplayMode {
         return first { $0.kind == ref.kind && $0.id == ref.id }
     }
 }
+
+// MARK: - On and off times
+
+/// Whether the lights come on at sunset or at `onTime`.
+enum LightsOnAt: String, Codable, Hashable, Sendable {
+    case sunset
+    case time
+}
+
+/// When Home Assistant switches the lights on and off. Times are 24-hour "HH:MM".
+struct LightsSchedule: Codable, Hashable, Sendable {
+    var onAt: LightsOnAt
+    var onTime: String
+    var offTime: String
+
+    /// Equal times mean Home Assistant leaves the lights off.
+    var staysOff: Bool { onAt == .time && onTime == offTime }
+}
+
+/// Whether the times shown are Home Assistant's, or the phone's change on its way there.
+enum ScheduleStatus: String, Codable, Hashable, Sendable {
+    case synced
+    case saving
+    case notSaved
+
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = ScheduleStatus(rawValue: raw) ?? .synced
+    }
+}
+
+/// `display:schedule`.
+struct ScheduleState: Codable, Hashable, Sendable {
+    var schedule: LightsSchedule
+    /// Home Assistant's next sunset, ms since the epoch.
+    var sunsetAt: Double?
+    var status: ScheduleStatus
+    var requestedAt: Double?
+    /// Why the last change wasn't saved.
+    var error: String?
+}
+
+/// "HH:MM" as minutes after midnight, and back.
+enum ClockTime {
+    static func minutes(_ time: String) -> Int {
+        let parts = time.split(separator: ":").compactMap { Int($0) }
+        guard parts.count == 2 else { return 0 }
+        return parts[0] * 60 + parts[1]
+    }
+
+    static func string(_ minutes: Int) -> String {
+        let m = ((minutes % 1440) + 1440) % 1440
+        return String(format: "%02d:%02d", m / 60, m % 60)
+    }
+
+    /// The next quarter hour up or down, wrapping past midnight.
+    static func step(_ time: String, by direction: Int) -> String {
+        let m = minutes(time)
+        let next = direction > 0 ? (m / 15 + 1) * 15 : ((m + 14) / 15 - 1) * 15
+        return string(next)
+    }
+
+    /// "19:00" as "7:00pm".
+    static func display(_ time: String) -> String {
+        display(minutes: minutes(time))
+    }
+
+    static func display(minutes m: Int) -> String {
+        let h = m / 60
+        return "\(h % 12 == 0 ? 12 : h % 12):\(String(format: "%02d", m % 60))\(h < 12 ? "am" : "pm")"
+    }
+}

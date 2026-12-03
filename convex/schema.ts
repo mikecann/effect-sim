@@ -204,6 +204,46 @@ export const displayControlState = v.union(
   }),
 );
 
+// When Home Assistant switches the lights' plug on and off (its
+// outside_lights.yaml, set from the phone or the Cannvas wall): on at sunset
+// or a set time, off at a set time. Times are 24-hour "HH:MM".
+export const lightsScheduleValidator = v.object({
+  onAt: v.union(v.literal("sunset"), v.literal("time")),
+  onTime: v.string(),
+  offTime: v.string(),
+});
+export type LightsSchedule = Infer<typeof lightsScheduleValidator>;
+
+// The lightsSchedule machine's states (convex/lightsSchedule.ts). `schedule`
+// is what the phone shows: Home Assistant's, or the phone's change while it's
+// being saved. `sunsetAt` is Home Assistant's next sunset (ms), when it knows.
+export const lightsScheduleState = v.union(
+  v.object({
+    kind: v.literal("synced"),
+    schedule: lightsScheduleValidator,
+    // eslint-disable-next-line machines/no-optional-on-machine-tables -- Home Assistant's next sunset is app data it may not know in any state; it only labels "Sunset" on the phone
+    sunsetAt: v.union(v.number(), v.null()),
+    seenAt: v.number(),
+  }),
+  v.object({
+    kind: v.literal("saving"),
+    schedule: lightsScheduleValidator,
+    // Home Assistant's schedule before this change, shown again if it fails.
+    was: lightsScheduleValidator,
+    sunsetAt: v.union(v.number(), v.null()),
+    requestedAt: v.number(),
+    // When the phone gives up waiting for HWIR to save it (TIMED_OUT).
+    timeoutAt: v.number(),
+  }),
+  v.object({
+    kind: v.literal("notSaved"),
+    schedule: lightsScheduleValidator,
+    sunsetAt: v.union(v.number(), v.null()),
+    error: v.string(),
+    failedAt: v.number(),
+  }),
+);
+
 // A switch node's power, as last heard from the plug (convex/switchState.ts).
 export const switchStateValidator = v.union(
   v.object({ kind: v.literal("unknown") }),
@@ -379,6 +419,13 @@ export default defineSchema({
   displayControls: defineTable({
     projectId: v.id("projects"),
     state: displayControlState,
+    stateTimers: machineTimers,
+  }).index("by_project", ["projectId"]),
+
+  // One row per project: when the lights' plug comes on and goes off.
+  lightsSchedules: defineTable({
+    projectId: v.id("projects"),
+    state: lightsScheduleState,
     stateTimers: machineTimers,
   }).index("by_project", ["projectId"]),
 

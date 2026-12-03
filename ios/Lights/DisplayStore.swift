@@ -16,6 +16,11 @@ final class DisplayStore: ObservableObject {
     /// The last change that failed, shown for a few seconds.
     @Published private(set) var errorMessage: String?
 
+    /// When the lights come on and go off; nil until HWIR has read them.
+    @Published private(set) var scheduleServer: ScheduleState?
+    /// The times as the phone shows them while a change waits to be sent.
+    @Published private var pendingSchedule: LightsSchedule?
+
     // Changes the phone has asked for that the server hasn't returned yet.
     @Published private var pendingIsOn: Bool?
     @Published private var pendingBrightness: Double?
@@ -24,6 +29,9 @@ final class DisplayStore: ObservableObject {
     private let backend: Backend
     private var subscriptions = Set<AnyCancellable>()
     private var errorClear: Task<Void, Never>?
+    private var scheduleSend: Task<Void, Never>?
+    /// The phone sent times and hasn't yet seen whether they were saved.
+    private var awaitingScheduleSave = false
 
     var isOn: Bool { pendingIsOn ?? server?.settings.isOn ?? false }
     var brightness: Double { pendingBrightness ?? server?.settings.brightness ?? 1 }
@@ -48,6 +56,10 @@ final class DisplayStore: ObservableObject {
             return modeName.map { "Playing \($0)" } ?? "On"
         }
     }
+
+    var schedule: LightsSchedule? { pendingSchedule ?? scheduleServer?.schedule }
+    var scheduleSaving: Bool { pendingSchedule != nil || scheduleServer?.status == .saving }
+    var sunset: Date? { scheduleServer?.sunsetAt.map { Date(timeIntervalSince1970: $0 / 1000) } }
 
     init(backend: Backend) {
         self.backend = backend
@@ -74,6 +86,19 @@ final class DisplayStore: ObservableObject {
                     self.modes = modes
                     LightsShortcuts.updateAppShortcutParameters()
                 }
+            }
+            .store(in: &subscriptions)
+        backend.schedule()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] result in
+                guard let self, case .success(let state) = result else { return }
+                // Our change is done: if Home Assistant didn't take it, say why
+                // (even if a reconnect skipped the saving state).
+                if self.awaitingScheduleSave, let state, state.status != .saving {
+                    self.awaitingScheduleSave = false
+                    if state.status == .notSaved, let error = state.error { self.show(error: error) }
+                }
+                self.scheduleServer = state
             }
             .store(in: &subscriptions)
         backend.connected()
@@ -123,6 +148,28 @@ final class DisplayStore: ObservableObject {
         send(isOn: turnOn ? true : nil, mode: mode.ref)
     }
 
+    /// Shows the new times at once and sends them once the taps stop, so a
+    /// run of +/- taps is one save.
+    func setSchedule(_ next: LightsSchedule) {
+        guard next != schedule else { return }
+        pendingSchedule = next
+        scheduleSend?.cancel()
+        scheduleSend = Task {
+            try? await Task.sleep(for: .milliseconds(800))
+            guard !Task.isCancelled else { return }
+            do {
+                try await backend.requestSchedule(next)
+                awaitingScheduleSave = true
+            } catch {
+                // A newer tap replaced this one; its own send follows.
+                guard !Task.isCancelled, !(error is CancellationError) else { return }
+                show(error: (error as? LocalizedError)?.errorDescription ?? "The times weren't saved.")
+            }
+            // The server now has these (or said why not), unless a newer tap changed them.
+            if pendingSchedule == next { pendingSchedule = nil }
+        }
+    }
+
     private func send(isOn: Bool? = nil, brightness: Double? = nil, mode: ModeRef? = nil) {
         Task {
             do {
@@ -161,6 +208,8 @@ protocol Backend {
     func modes() -> AnyPublisher<Result<[DisplayMode], Error>, Never>
     func connected() -> AnyPublisher<Bool, Never>
     func request(isOn: Bool?, brightness: Double?, mode: ModeRef?) async throws
+    func schedule() -> AnyPublisher<Result<ScheduleState?, Error>, Never>
+    func requestSchedule(_ schedule: LightsSchedule) async throws
 }
 
 /// The real deployment over the Convex websocket.
@@ -194,6 +243,20 @@ final class ConvexBackend: Backend {
         }
         if let token = Config.remoteToken { args["token"] = token }
         let outcome: RequestOutcome = try await client.mutation("display:request", with: args)
+        try outcome.check()
+    }
+
+    func schedule() -> AnyPublisher<Result<ScheduleState?, Error>, Never> {
+        subscribe("display:schedule", ScheduleState?.self)
+    }
+
+    func requestSchedule(_ schedule: LightsSchedule) async throws {
+        var args = args
+        args["onAt"] = schedule.onAt.rawValue
+        args["onTime"] = schedule.onTime
+        args["offTime"] = schedule.offTime
+        if let token = Config.remoteToken { args["token"] = token }
+        let outcome: RequestOutcome = try await client.mutation("display:requestSchedule", with: args)
         try outcome.check()
     }
 
@@ -232,6 +295,15 @@ private extension Publisher {
 /// live after a moment, as HWIR would confirm them.
 final class MockBackend: Backend {
     private let state: CurrentValueSubject<DisplayState?, Never>
+    /// `-mockSchedule time` starts on a set time instead of sunset.
+    private let scheduleState = CurrentValueSubject<ScheduleState?, Never>(ScheduleState(
+        schedule: LightsSchedule(
+            onAt: UserDefaults.standard.string(forKey: "mockSchedule") == "time" ? .time : .sunset,
+            onTime: "18:30", offTime: "22:00"),
+        // 7:15pm today.
+        sunsetAt: (Calendar.current.date(bySettingHour: 19, minute: 15, second: 0, of: Date()) ?? Date())
+            .timeIntervalSince1970 * 1000,
+        status: .synced))
     private let sampleModes: [DisplayMode] = [
         DisplayMode(kind: .playlist, id: "p1", name: "Winter"),
         DisplayMode(kind: .playlist, id: "p2", name: "All Of Them"),
@@ -267,6 +339,24 @@ final class MockBackend: Backend {
 
     func connected() -> AnyPublisher<Bool, Never> {
         Just(true).eraseToAnyPublisher()
+    }
+
+    func schedule() -> AnyPublisher<Result<ScheduleState?, Error>, Never> {
+        scheduleState.map { .success($0) }.eraseToAnyPublisher()
+    }
+
+    func requestSchedule(_ schedule: LightsSchedule) async throws {
+        try await Task.sleep(for: .milliseconds(300))
+        guard var next = scheduleState.value else { return }
+        next.schedule = schedule
+        next.status = .saving
+        scheduleState.send(next)
+        Task { [scheduleState] in
+            try? await Task.sleep(for: .seconds(1))
+            guard var saved = scheduleState.value, saved.schedule == schedule else { return }
+            saved.status = .synced
+            scheduleState.send(saved)
+        }
     }
 
     func request(isOn: Bool?, brightness: Double?, mode: ModeRef?) async throws {

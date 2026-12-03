@@ -675,3 +675,165 @@ describe("mappingSession", () => {
     ).rejects.toThrow(/review/);
   });
 });
+
+describe("lightsSchedule", () => {
+  const sunsetSchedule = {
+    onAt: "sunset" as const,
+    onTime: "19:00",
+    offTime: "22:00",
+  };
+  const requestedAt = (row: { requestedAt: number | null } | null) => {
+    if (!row?.requestedAt) throw new Error("No change is being saved");
+    return row.requestedAt;
+  };
+  const scheduleSetup = async () => {
+    const s = await setup();
+    const schedule = () =>
+      s.t.query(api.display.schedule, { projectId: s.projectId });
+    const seen = (sched = sunsetSchedule, sunsetAt: number | null = 5) =>
+      s.t.mutation(api.display.scheduleSeen, {
+        token: tokens.hwir,
+        projectId: s.projectId,
+        schedule: sched,
+        sunsetAt,
+      });
+    const request = (patch: {
+      onAt?: "sunset" | "time";
+      onTime?: string;
+      offTime?: string;
+    }) =>
+      s.t.mutation(api.display.requestSchedule, {
+        token: tokens.remote,
+        projectId: s.projectId,
+        ...patch,
+      });
+    return { ...s, schedule, seen, request };
+  };
+
+  test("HWIR's first reading makes the row, and later ones follow Home Assistant", async () => {
+    const { schedule, seen } = await scheduleSetup();
+    expect(await schedule()).toBeNull();
+    await seen();
+    expect(await schedule()).toMatchObject({
+      status: "synced",
+      schedule: sunsetSchedule,
+      sunsetAt: 5,
+    });
+    await seen({ ...sunsetSchedule, offTime: "23:30" }, 6);
+    expect(await schedule()).toMatchObject({
+      status: "synced",
+      schedule: { offTime: "23:30" },
+      sunsetAt: 6,
+    });
+  });
+
+  test("a phone change waits for HWIR to save it, then shows what Home Assistant has", async () => {
+    const { t, projectId, schedule, seen, request } = await scheduleSetup();
+    await seen();
+    await request({ onAt: "time", onTime: "18:45" });
+    const saving = await schedule();
+    expect(saving).toMatchObject({
+      status: "saving",
+      schedule: { onAt: "time", onTime: "18:45", offTime: "22:00" },
+    });
+
+    const stale = await t.mutation(api.display.scheduleSaved, {
+      token: tokens.hwir,
+      projectId,
+      requestedAt: 1,
+      schedule: sunsetSchedule,
+      sunsetAt: 5,
+    });
+    expect(stale).toMatchObject({ status: "rejected", code: "GUARD_BLOCKED" });
+
+    const readBack = { onAt: "time" as const, onTime: "18:45", offTime: "22:00" };
+    await t.mutation(api.display.scheduleSaved, {
+      token: tokens.hwir,
+      projectId,
+      requestedAt: requestedAt(saving),
+      schedule: readBack,
+      sunsetAt: 5,
+    });
+    expect(await schedule()).toMatchObject({
+      status: "synced",
+      schedule: readBack,
+      requestedAt: null,
+    });
+  });
+
+  test("a change Home Assistant refuses, or nobody saves, goes back to the old times with the reason", async () => {
+    const { t, projectId, schedule, seen, request } = await scheduleSetup();
+    await seen();
+    await request({ offTime: "23:00" });
+    const first = await schedule();
+    vi.advanceTimersByTime(1000);
+    await request({ offTime: "23:15" });
+    const saving = await schedule();
+    expect(saving?.schedule.offTime).toBe("23:15");
+    // The answer for the replaced change is turned away.
+    const stale = await t.mutation(api.display.scheduleSaved, {
+      token: tokens.hwir,
+      projectId,
+      requestedAt: requestedAt(first),
+      schedule: { ...sunsetSchedule, offTime: "23:00" },
+      sunsetAt: 5,
+    });
+    expect(stale).toMatchObject({ status: "rejected", code: "GUARD_BLOCKED" });
+    expect((await schedule())?.status).toBe("saving");
+    await t.mutation(api.display.scheduleNotSaved, {
+      token: tokens.hwir,
+      projectId,
+      requestedAt: requestedAt(saving),
+      error: "Home Assistant 502",
+    });
+    expect(await schedule()).toMatchObject({
+      status: "notSaved",
+      schedule: sunsetSchedule,
+      error: "Home Assistant 502",
+    });
+
+    await request({ offTime: "23:30" });
+    await advance(t, 16_000);
+    expect(await schedule()).toMatchObject({
+      status: "notSaved",
+      schedule: sunsetSchedule,
+      error: expect.stringMatching(/didn't answer/),
+    });
+
+    // The wall changes the times: the phone follows.
+    await seen({ ...sunsetSchedule, offTime: "21:00" });
+    expect(await schedule()).toMatchObject({
+      status: "synced",
+      schedule: { offTime: "21:00" },
+      error: null,
+    });
+  });
+
+  test("only the phone changes the times, only HWIR reports them, and times must be HH:MM", async () => {
+    const { t, projectId, seen, request } = await scheduleSetup();
+    await expect(request({ offTime: "22:00" })).rejects.toThrow(
+      /hasn't read the times/,
+    );
+    await seen();
+    await expect(request({ offTime: "9pm" })).rejects.toThrow(/24-hour/);
+    await expect(request({ onTime: "24:00" })).rejects.toThrow(/24-hour/);
+    await expect(
+      seen({ ...sunsetSchedule, offTime: "unknown" }),
+    ).rejects.toThrow(/24-hour/);
+    await expect(
+      t.mutation(api.display.requestSchedule, {
+        token: tokens.hwir,
+        projectId,
+        offTime: "22:00",
+      }),
+    ).rejects.toThrow();
+    await expect(
+      t.mutation(api.display.scheduleSeen, {
+        token: tokens.remote,
+        projectId,
+        schedule: sunsetSchedule,
+        sunsetAt: null,
+      }),
+    ).rejects.toThrow();
+  });
+});
