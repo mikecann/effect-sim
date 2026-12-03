@@ -29,7 +29,7 @@ struct ScheduleCard: View {
                 } else {
                     Text("At").foregroundStyle(.white.opacity(0.55))
                     Spacer()
-                    TimeStepper(time: schedule.onTime) { change(onTime: $0) }
+                    TimeStepper(time: schedule.onTime, what: "on time") { change(onTime: $0) }
                 }
             }
             .frame(minHeight: 36)
@@ -42,7 +42,7 @@ struct ScheduleCard: View {
                     .font(.headline)
                     .foregroundStyle(.white)
                 Spacer()
-                TimeStepper(time: schedule.offTime) { change(offTime: $0) }
+                TimeStepper(time: schedule.offTime, what: "off time") { change(offTime: $0) }
             }
             if schedule.staysOff {
                 Text("Same time on and off, so they stay off")
@@ -87,7 +87,7 @@ struct ScheduleCard: View {
     }
 
     private var sunsetLabel: String {
-        guard let sunset = store.sunset else { return "Tonight" }
+        guard let sunset = store.sunset else { return "At" }
         return Calendar.current.isDateInToday(sunset) ? "Tonight" : "Tomorrow"
     }
 
@@ -107,6 +107,8 @@ struct ScheduleCard: View {
 /// − 7:00pm +, a quarter hour per tap.
 private struct TimeStepper: View {
     let time: String
+    /// For VoiceOver: "on time" or "off time".
+    let what: String
     let onChange: (String) -> Void
 
     var body: some View {
@@ -134,6 +136,6 @@ private struct TimeStepper: View {
                 .background(Palette.amber.opacity(0.14), in: Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(direction > 0 ? "Later" : "Earlier")
+        .accessibilityLabel("\(direction > 0 ? "Later" : "Earlier") \(what)")
     }
 }

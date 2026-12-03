@@ -41,11 +41,16 @@ export class ScheduleSync {
   private answered: number | null = null;
   /** The row as last delivered; undefined until the query loads. */
   private row: ScheduleRow | undefined = undefined;
+  /** The 10 s read under way, so a slow Home Assistant can't overlap the next. */
+  private reading: Promise<void> | null = null;
 
   constructor(
     private readonly deps: {
       read: () => Promise<ScheduleReading | null>;
-      write: (schedule: LightsSchedule) => Promise<void>;
+      write: (
+        schedule: LightsSchedule,
+        from: LightsSchedule | null,
+      ) => Promise<void>;
       seen: (reading: ScheduleReading) => Promise<unknown>;
       saved: (requestedAt: number, reading: ScheduleReading) => Promise<unknown>;
       notSaved: (requestedAt: number, error: string) => Promise<unknown>;
@@ -65,7 +70,8 @@ export class ScheduleSync {
       this.state = { kind: "saving", requestedAt };
       this.answered = requestedAt;
       try {
-        await this.deps.write(row.schedule);
+        const current = await this.deps.read();
+        await this.deps.write(row.schedule, current?.schedule ?? null);
         const reading = await this.deps.read();
         if (!reading)
           throw new Error("Home Assistant didn't give the times back.");
@@ -81,6 +87,16 @@ export class ScheduleSync {
 
   /** Every 10 s: report Home Assistant's times if they differ from the row's. */
   async check() {
+    if (this.reading) return;
+    this.reading = this.readAndReport();
+    try {
+      await this.reading;
+    } finally {
+      this.reading = null;
+    }
+  }
+
+  private async readAndReport() {
     const row = this.row;
     if (row === undefined || this.state.kind === "saving") return;
     if (row?.status === "saving") return this.saveWaiting();

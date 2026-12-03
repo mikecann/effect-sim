@@ -188,6 +188,8 @@ export const scheduleSeen = hwirMutation({
     sunsetAt: v.union(v.number(), v.null()),
   },
   handler: async (ctx, { projectId, schedule, sunsetAt }) => {
+    checkClockTime(schedule.onTime);
+    checkClockTime(schedule.offTime);
     const row = await findSchedule(ctx, projectId);
     const event = { type: "SEEN" as const, schedule, sunsetAt };
     if (row) return await lightsSchedule.send(ctx, row._id, event);
@@ -205,6 +207,8 @@ export const scheduleSaved = hwirMutation({
     sunsetAt: v.union(v.number(), v.null()),
   },
   handler: async (ctx, { projectId, ...saved }) => {
+    checkClockTime(saved.schedule.onTime);
+    checkClockTime(saved.schedule.offTime);
     const row = await findSchedule(ctx, projectId);
     if (!row) return null;
     return await lightsSchedule.send(ctx, row._id, {

@@ -97,18 +97,29 @@ export const readSchedule = async (): Promise<ScheduleReading | null> => {
   };
 };
 
-/** Throws if Home Assistant refuses or doesn't answer. */
-export const writeSchedule = async (schedule: LightsSchedule) => {
-  await call("POST", "/api/services/input_select/select_option", {
-    entity_id: ON_AT,
-    option: schedule.onAt,
-  });
-  for (const [entity_id, time] of [
-    [ON_TIME, schedule.onTime],
-    [OFF_TIME, schedule.offTime],
-  ])
-    await call("POST", "/api/services/input_datetime/set_datetime", {
-      entity_id,
-      time: `${time}:00`,
+/**
+ * Writes only the helpers that differ from `from` (Home Assistant's times
+ * just read), so a phone change is usually one call. Home Assistant has no
+ * all-or-nothing update: if a later call fails, the earlier ones stay, and
+ * the 10 s read shows the phone what Home Assistant really has. Throws if
+ * Home Assistant refuses or doesn't answer.
+ */
+export const writeSchedule = async (
+  schedule: LightsSchedule,
+  from: LightsSchedule | null,
+) => {
+  if (schedule.onAt !== from?.onAt)
+    await call("POST", "/api/services/input_select/select_option", {
+      entity_id: ON_AT,
+      option: schedule.onAt,
     });
+  for (const [entity_id, time, was] of [
+    [ON_TIME, schedule.onTime, from?.onTime],
+    [OFF_TIME, schedule.offTime, from?.offTime],
+  ])
+    if (time !== was)
+      await call("POST", "/api/services/input_datetime/set_datetime", {
+        entity_id,
+        time: `${time}:00`,
+      });
 };

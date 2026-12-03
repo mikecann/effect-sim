@@ -18,8 +18,11 @@ const fake = (initial: ScheduleReading | null) => {
   let row: ScheduleRow | undefined = initial
     ? { ...initial, status: "synced", requestedAt: null }
     : null;
-  const writes: { schedule: LightsSchedule; finish: (ok: boolean) => void }[] =
-    [];
+  const writes: {
+    schedule: LightsSchedule;
+    from: LightsSchedule | null;
+    finish: (ok: boolean) => void;
+  }[] = [];
   const log: string[] = [];
   // Convex delivers a mutation's change to the subscription.
   const setRow = (next: ScheduleRow) => {
@@ -28,10 +31,11 @@ const fake = (initial: ScheduleReading | null) => {
   };
   const sync = new ScheduleSync({
     read: async () => ha,
-    write: (schedule) =>
+    write: (schedule, from) =>
       new Promise<void>((resolve, reject) =>
         writes.push({
           schedule,
+          from,
           finish: (ok) => {
             if (!ok) return reject(new Error("502"));
             ha = { schedule, sunsetAt: ha?.sunsetAt ?? null };
@@ -113,6 +117,22 @@ describe("ScheduleSync", () => {
     await done;
     expect(f.writes.map((w) => w.schedule.offTime)).toEqual(["23:00", "23:15"]);
     expect(f.log).toEqual(["saved 100 23:00", "saved 200 23:15"]);
+  });
+
+  it("writes with Home Assistant's times read just before, so only changes are sent", async () => {
+    const f = fake({ schedule: sunset, sunsetAt: 5 });
+    const done = f.request(100, { ...sunset, offTime: "23:00" });
+    await flush();
+    expect(f.writes[0]?.from).toEqual(sunset);
+    f.finish(0, true);
+    await done;
+  });
+
+  it("skips a 10 s check while the last one is still waiting on Home Assistant", async () => {
+    const f = fake({ schedule: sunset, sunsetAt: 5 });
+    f.setHa({ schedule: { ...sunset, offTime: "21:00" }, sunsetAt: 5 });
+    await Promise.all([f.sync.check(), f.sync.check(), f.sync.check()]);
+    expect(f.log).toEqual(["seen 21:00"]);
   });
 
   it("reports a refused save with the reason", async () => {

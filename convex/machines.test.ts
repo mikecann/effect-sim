@@ -765,9 +765,21 @@ describe("lightsSchedule", () => {
     const { t, projectId, schedule, seen, request } = await scheduleSetup();
     await seen();
     await request({ offTime: "23:00" });
+    const first = await schedule();
+    vi.advanceTimersByTime(1000);
     await request({ offTime: "23:15" });
     const saving = await schedule();
     expect(saving?.schedule.offTime).toBe("23:15");
+    // The answer for the replaced change is turned away.
+    const stale = await t.mutation(api.display.scheduleSaved, {
+      token: tokens.hwir,
+      projectId,
+      requestedAt: requestedAt(first),
+      schedule: { ...sunsetSchedule, offTime: "23:00" },
+      sunsetAt: 5,
+    });
+    expect(stale).toMatchObject({ status: "rejected", code: "GUARD_BLOCKED" });
+    expect((await schedule())?.status).toBe("saving");
     await t.mutation(api.display.scheduleNotSaved, {
       token: tokens.hwir,
       projectId,
@@ -805,6 +817,9 @@ describe("lightsSchedule", () => {
     await seen();
     await expect(request({ offTime: "9pm" })).rejects.toThrow(/24-hour/);
     await expect(request({ onTime: "24:00" })).rejects.toThrow(/24-hour/);
+    await expect(
+      seen({ ...sunsetSchedule, offTime: "unknown" }),
+    ).rejects.toThrow(/24-hour/);
     await expect(
       t.mutation(api.display.requestSchedule, {
         token: tokens.hwir,

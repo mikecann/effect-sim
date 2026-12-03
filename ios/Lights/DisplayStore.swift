@@ -30,6 +30,8 @@ final class DisplayStore: ObservableObject {
     private var subscriptions = Set<AnyCancellable>()
     private var errorClear: Task<Void, Never>?
     private var scheduleSend: Task<Void, Never>?
+    /// The phone sent times and hasn't yet seen whether they were saved.
+    private var awaitingScheduleSave = false
 
     var isOn: Bool { pendingIsOn ?? server?.settings.isOn ?? false }
     var brightness: Double { pendingBrightness ?? server?.settings.brightness ?? 1 }
@@ -90,9 +92,11 @@ final class DisplayStore: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] result in
                 guard let self, case .success(let state) = result else { return }
-                // A change of ours Home Assistant didn't take: say why.
-                if self.scheduleServer?.status == .saving, state?.status == .notSaved, let error = state?.error {
-                    self.show(error: error)
+                // Our change is done: if Home Assistant didn't take it, say why
+                // (even if a reconnect skipped the saving state).
+                if self.awaitingScheduleSave, let state, state.status != .saving {
+                    self.awaitingScheduleSave = false
+                    if state.status == .notSaved, let error = state.error { self.show(error: error) }
                 }
                 self.scheduleServer = state
             }
@@ -155,7 +159,10 @@ final class DisplayStore: ObservableObject {
             guard !Task.isCancelled else { return }
             do {
                 try await backend.requestSchedule(next)
+                awaitingScheduleSave = true
             } catch {
+                // A newer tap replaced this one; its own send follows.
+                guard !Task.isCancelled, !(error is CancellationError) else { return }
                 show(error: (error as? LocalizedError)?.errorDescription ?? "The times weren't saved.")
             }
             // The server now has these (or said why not), unless a newer tap changed them.
