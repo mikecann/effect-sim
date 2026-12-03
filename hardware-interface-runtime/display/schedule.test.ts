@@ -121,9 +121,12 @@ describe("ScheduleSync", () => {
 
   it("writes with Home Assistant's times read just before, so only changes are sent", async () => {
     const f = fake({ schedule: sunset, sunsetAt: 5 });
+    // The wall changed Home Assistant since the row last heard.
+    const wall = { ...sunset, onAt: "time" as const, onTime: "18:00" };
+    f.setHa({ schedule: wall, sunsetAt: 5 });
     const done = f.request(100, { ...sunset, offTime: "23:00" });
     await flush();
-    expect(f.writes[0]?.from).toEqual(sunset);
+    expect(f.writes[0]?.from).toEqual(wall);
     f.finish(0, true);
     await done;
   });
