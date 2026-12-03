@@ -682,6 +682,10 @@ describe("lightsSchedule", () => {
     onTime: "19:00",
     offTime: "22:00",
   };
+  const requestedAt = (row: { requestedAt: number | null } | null) => {
+    if (!row?.requestedAt) throw new Error("No change is being saved");
+    return row.requestedAt;
+  };
   const scheduleSetup = async () => {
     const s = await setup();
     const schedule = () =>
@@ -746,7 +750,7 @@ describe("lightsSchedule", () => {
     await t.mutation(api.display.scheduleSaved, {
       token: tokens.hwir,
       projectId,
-      requestedAt: saving!.requestedAt!,
+      requestedAt: requestedAt(saving),
       schedule: readBack,
       sunsetAt: 5,
     });
@@ -767,7 +771,7 @@ describe("lightsSchedule", () => {
     await t.mutation(api.display.scheduleNotSaved, {
       token: tokens.hwir,
       projectId,
-      requestedAt: saving!.requestedAt!,
+      requestedAt: requestedAt(saving),
       error: "Home Assistant 502",
     });
     expect(await schedule()).toMatchObject({
