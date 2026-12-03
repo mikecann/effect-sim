@@ -7,6 +7,7 @@ import { components, internal } from "./_generated/api";
 import { internalMutation, internalQuery, mutation } from "./_generated/server";
 import { displayControl } from "./displayControl";
 import { hwirPresence } from "./hwirPresence";
+import { lightsSchedule } from "./lightsSchedule";
 import { mappingSession } from "./mappingSession";
 import { switchState } from "./switchState";
 import schema from "./schema";
@@ -17,7 +18,7 @@ import schema from "./schema";
 // convex/auth.ts, which checks the caller's token first.
 export const machines: Machines<typeof schema> = defineMachines(
   schema,
-  [displayControl, hwirPresence, mappingSession, switchState],
+  [displayControl, hwirPresence, lightsSchedule, mappingSession, switchState],
   {
     mutation,
     internalMutation,
@@ -27,7 +28,13 @@ export const machines: Machines<typeof schema> = defineMachines(
   },
 );
 
-export { displayControl, hwirPresence, mappingSession, switchState };
+export {
+  displayControl,
+  hwirPresence,
+  lightsSchedule,
+  mappingSession,
+  switchState,
+};
 
 // Timers fire through this.
 export const deliver = machines.internalMutation({

@@ -7,6 +7,7 @@ import { HwirFrameProvider } from "./frames/HwirFrameProvider";
 import {
   useDisplayControl,
   useHeartbeat,
+  useLightsSchedule,
   useProjectModel,
   useSwitchReporter,
 } from "./hooks";
@@ -19,6 +20,7 @@ import { MappingDisplay } from "./mapping/MappingDisplay";
 export const App = observer(({ app }: { app: HWIRAppModel }) => {
   useProjectModel(app);
   useDisplayControl(app);
+  useLightsSchedule(app);
   useHeartbeat(app);
   useSwitchReporter(app);
 

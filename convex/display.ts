@@ -1,8 +1,13 @@
 import { v } from "convex/values";
 import { query, type DatabaseReader } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
-import { displayControl } from "./machines";
-import { displaySettingsValidator, playbackModeValidator } from "./schema";
+import { displayControl, lightsSchedule } from "./machines";
+import { checkClockTime } from "./lightsSchedule";
+import {
+  displaySettingsValidator,
+  lightsScheduleValidator,
+  playbackModeValidator,
+} from "./schema";
 import { hwirMutation, remoteMutation } from "./auth";
 
 // The phone remote (ios/) and HWIR talk to the display through these. The
@@ -121,6 +126,108 @@ export const plugSwitched = hwirMutation({
     return await displayControl.send(ctx, row._id, {
       type: "PLUG_SWITCHED",
       isOn,
+    });
+  },
+});
+
+// When the lights come on and go off (convex/lightsSchedule.ts). Home
+// Assistant holds the times; HWIR keeps this row in step with it.
+
+const findSchedule = async (
+  ctx: { db: DatabaseReader },
+  projectId: Id<"projects">,
+) =>
+  await ctx.db
+    .query("lightsSchedules")
+    .withIndex("by_project", (q) => q.eq("projectId", projectId))
+    .unique();
+
+/** The on and off times, or null before HWIR has read them from Home Assistant. */
+export const schedule = query({
+  args: { projectId: v.id("projects") },
+  handler: async (ctx, { projectId }) => {
+    const row = await findSchedule(ctx, projectId);
+    if (!row) return null;
+    const { state } = row;
+    return {
+      schedule: state.schedule,
+      sunsetAt: state.sunsetAt,
+      status: state.kind,
+      requestedAt: state.kind === "saving" ? state.requestedAt : null,
+      error: state.kind === "notSaved" ? state.error : null,
+    };
+  },
+});
+
+/** The phone changes any of when the lights come on and when they go off. */
+export const requestSchedule = remoteMutation({
+  args: {
+    projectId: v.id("projects"),
+    onAt: v.optional(v.union(v.literal("sunset"), v.literal("time"))),
+    onTime: v.optional(v.string()),
+    offTime: v.optional(v.string()),
+  },
+  handler: async (ctx, { projectId, ...patch }) => {
+    checkClockTime(patch.onTime);
+    checkClockTime(patch.offTime);
+    const row = await findSchedule(ctx, projectId);
+    if (!row)
+      throw new Error("The lights runtime hasn't read the times yet.");
+    return await lightsSchedule.send(ctx, row._id, {
+      type: "REQUEST",
+      ...patch,
+    });
+  },
+});
+
+/** HWIR read Home Assistant's times, and they differ from this row's. */
+export const scheduleSeen = hwirMutation({
+  args: {
+    projectId: v.id("projects"),
+    schedule: lightsScheduleValidator,
+    sunsetAt: v.union(v.number(), v.null()),
+  },
+  handler: async (ctx, { projectId, schedule, sunsetAt }) => {
+    const row = await findSchedule(ctx, projectId);
+    const event = { type: "SEEN" as const, schedule, sunsetAt };
+    if (row) return await lightsSchedule.send(ctx, row._id, event);
+    await lightsSchedule.create(ctx, { projectId }, event);
+    return null;
+  },
+});
+
+/** HWIR saved the phone's change to Home Assistant, and read back these. */
+export const scheduleSaved = hwirMutation({
+  args: {
+    projectId: v.id("projects"),
+    requestedAt: v.number(),
+    schedule: lightsScheduleValidator,
+    sunsetAt: v.union(v.number(), v.null()),
+  },
+  handler: async (ctx, { projectId, ...saved }) => {
+    const row = await findSchedule(ctx, projectId);
+    if (!row) return null;
+    return await lightsSchedule.send(ctx, row._id, {
+      type: "SAVED",
+      ...saved,
+    });
+  },
+});
+
+/** HWIR couldn't save the phone's change to Home Assistant. */
+export const scheduleNotSaved = hwirMutation({
+  args: {
+    projectId: v.id("projects"),
+    requestedAt: v.number(),
+    error: v.string(),
+  },
+  handler: async (ctx, { projectId, requestedAt, error }) => {
+    const row = await findSchedule(ctx, projectId);
+    if (!row) return null;
+    return await lightsSchedule.send(ctx, row._id, {
+      type: "NOT_SAVED",
+      requestedAt,
+      error,
     });
   },
 });

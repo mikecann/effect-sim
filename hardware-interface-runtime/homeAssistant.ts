@@ -1,5 +1,7 @@
 import { reachOut } from "../shared/outsideWorld";
 import type { PlugReading } from "./display/plug";
+import type { ScheduleReading } from "./display/schedule";
+import type { LightsSchedule } from "../convex/schema";
 
 // The display's mains power is a smart plug in Home Assistant ("Xmas Lights
 // Plug - Main"). With these set in .env.local, the remote's on/off switches
@@ -54,4 +56,59 @@ export const switchPlug = async (on: boolean) => {
   await call("POST", `/api/services/switch/turn_${on ? "on" : "off"}`, {
     entity_id: entityId,
   });
+};
+
+// When Home Assistant switches the plug on and off: the input helpers in
+// Cannvas's deploy/home-assistant/outside_lights.yaml, which the Cannvas wall
+// also sets. The phone's changes reach them through HWIR (display/schedule.ts).
+const ON_AT = "input_select.outside_lights_on_at";
+const ON_TIME = "input_datetime.outside_lights_on_time";
+const OFF_TIME = "input_datetime.outside_lights_off_time";
+
+type HaState = { state?: string; attributes?: Record<string, unknown> } | null;
+
+/** An input_datetime's "19:00:00" as "19:00", or null. */
+const clockTime = (value: string | undefined) =>
+  /^([01]\d|2[0-3]):([0-5]\d)(:[0-5]\d)?$/.exec(value ?? "")
+    ?.slice(1, 3)
+    .join(":") ?? null;
+
+/**
+ * Home Assistant's on and off times and its next sunset, or null if it
+ * doesn't answer, the helpers aren't installed, or this is a dry run.
+ */
+export const readSchedule = async (): Promise<ScheduleReading | null> => {
+  if (!url || !token) return null;
+  const [onAt, onTime, offTime] = (await Promise.all(
+    [ON_AT, ON_TIME, OFF_TIME].map((id) => call("GET", `/api/states/${id}`)),
+  )) as HaState[];
+  const mode = onAt?.state;
+  const on = clockTime(onTime?.state);
+  const off = clockTime(offTime?.state);
+  if ((mode !== "sunset" && mode !== "time") || !on || !off) return null;
+  // The next sunset only labels "Sunset" on the phone, so it's optional.
+  const sun = (await call("GET", "/api/states/sun.sun").catch(
+    () => null,
+  )) as HaState;
+  const setting = Date.parse(String(sun?.attributes?.next_setting ?? ""));
+  return {
+    schedule: { onAt: mode, onTime: on, offTime: off },
+    sunsetAt: Number.isFinite(setting) ? setting : null,
+  };
+};
+
+/** Throws if Home Assistant refuses or doesn't answer. */
+export const writeSchedule = async (schedule: LightsSchedule) => {
+  await call("POST", "/api/services/input_select/select_option", {
+    entity_id: ON_AT,
+    option: schedule.onAt,
+  });
+  for (const [entity_id, time] of [
+    [ON_TIME, schedule.onTime],
+    [OFF_TIME, schedule.offTime],
+  ])
+    await call("POST", "/api/services/input_datetime/set_datetime", {
+      entity_id,
+      time: `${time}:00`,
+    });
 };
