@@ -21,8 +21,12 @@ const fake = (initial: ScheduleReading | null) => {
   const writes: { schedule: LightsSchedule; finish: (ok: boolean) => void }[] =
     [];
   const log: string[] = [];
+  // Convex delivers a mutation's change to the subscription.
+  const setRow = (next: ScheduleRow) => {
+    row = next;
+    return sync.changed(row);
+  };
   const sync = new ScheduleSync({
-    row: () => row,
     read: async () => ha,
     write: (schedule) =>
       new Promise<void>((resolve, reject) =>
@@ -37,25 +41,32 @@ const fake = (initial: ScheduleReading | null) => {
       ),
     seen: async (r) => {
       log.push(`seen ${r.schedule.offTime}`);
-      row = { ...r, status: "synced", requestedAt: null };
+      void setRow({ ...r, status: "synced", requestedAt: null });
     },
     saved: async (at, r) => {
       log.push(`saved ${at} ${r.schedule.offTime}`);
       if (row?.requestedAt === at)
-        row = { ...r, status: "synced", requestedAt: null };
+        void setRow({ ...r, status: "synced", requestedAt: null });
     },
     notSaved: async (at, error) => {
       log.push(`notSaved ${at} ${error}`);
     },
   });
+  void sync.changed(row);
+  /** Finishes the nth Home Assistant write. */
+  const finish = (n: number, ok: boolean) => {
+    const write = writes[n];
+    if (!write) throw new Error(`No write ${n} yet`);
+    write.finish(ok);
+  };
   return {
     sync,
     writes,
+    finish,
     log,
     setHa: (r: ScheduleReading) => (ha = r),
-    request: (at: number, schedule: LightsSchedule) => {
-      row = { schedule, sunsetAt: 5, status: "saving", requestedAt: at };
-    },
+    request: (at: number, schedule: LightsSchedule) =>
+      setRow({ schedule, sunsetAt: 5, status: "saving", requestedAt: at }),
   };
 };
 
@@ -78,28 +89,27 @@ describe("ScheduleSync", () => {
 
   it("saves the phone's change and reports what Home Assistant read back", async () => {
     const f = fake({ schedule: sunset, sunsetAt: 5 });
-    f.request(100, { ...sunset, offTime: "23:00" });
-    const done = f.sync.changed();
+    const done = f.request(100, { ...sunset, offTime: "23:00" });
     await flush();
     // The 10 s read waits while a save is out.
     await f.sync.check();
-    f.writes[0]!.finish(true);
+    f.finish(0, true);
     await done;
     expect(f.log).toEqual(["saved 100 23:00"]);
-    await f.sync.changed();
+    await f.sync.check();
     expect(f.writes).toHaveLength(1);
+    expect(f.log).toEqual(["saved 100 23:00"]);
   });
 
   it("ends on the latest change when one arrives mid-save", async () => {
     const f = fake({ schedule: sunset, sunsetAt: 5 });
-    f.request(100, { ...sunset, offTime: "23:00" });
-    const done = f.sync.changed();
+    const done = f.request(100, { ...sunset, offTime: "23:00" });
     await flush();
-    f.request(200, { ...sunset, offTime: "23:15" });
-    void f.sync.changed(); // ignored: the running save picks it up
-    f.writes[0]!.finish(true);
+    // Returns at once: the running save picks it up when it's done.
+    await f.request(200, { ...sunset, offTime: "23:15" });
+    f.finish(0, true);
     await flush();
-    f.writes[1]!.finish(true);
+    f.finish(1, true);
     await done;
     expect(f.writes.map((w) => w.schedule.offTime)).toEqual(["23:00", "23:15"]);
     expect(f.log).toEqual(["saved 100 23:00", "saved 200 23:15"]);
@@ -107,21 +117,22 @@ describe("ScheduleSync", () => {
 
   it("reports a refused save with the reason", async () => {
     const f = fake({ schedule: sunset, sunsetAt: 5 });
-    f.request(100, { ...sunset, offTime: "23:00" });
-    const done = f.sync.changed();
+    const done = f.request(100, { ...sunset, offTime: "23:00" });
     await flush();
-    f.writes[0]!.finish(false);
+    f.finish(0, false);
     await done;
     expect(f.log).toEqual(["notSaved 100 Couldn't save to Home Assistant: 502"]);
   });
 
-  it("a save missed while the row changed is picked up by the 10 s check", async () => {
+  it("doesn't report Home Assistant's old times while a save is out", async () => {
     const f = fake({ schedule: sunset, sunsetAt: 5 });
-    f.request(100, { ...sunset, offTime: "23:00" });
-    const done = f.sync.check();
+    const done = f.request(100, { ...sunset, offTime: "23:00" });
     await flush();
-    f.writes[0]!.finish(true);
+    await f.sync.check();
+    expect(f.log).toEqual([]);
+    f.finish(0, true);
     await done;
+    await f.sync.check();
     expect(f.log).toEqual(["saved 100 23:00"]);
   });
 });

@@ -283,15 +283,9 @@ export const useLightsSchedule = (model: HWIRAppModel) => {
   const seen = useHwirMutation(api.display.scheduleSeen);
   const saved = useHwirMutation(api.display.scheduleSaved);
   const notSaved = useHwirMutation(api.display.scheduleNotSaved);
-  const latest = useRef(row);
-  useEffect(() => {
-    latest.current = row;
-  }, [row]);
-
   const [sync] = useState(
     () =>
       new ScheduleSync({
-        row: () => latest.current,
         read: readSchedule,
         write: writeSchedule,
         seen: (reading) => {
@@ -313,20 +307,19 @@ export const useLightsSchedule = (model: HWIRAppModel) => {
       }),
   );
 
-  const requestedAt = row?.requestedAt ?? null;
   useEffect(() => {
-    if (requestedAt === null) return;
-    sync.changed().catch((e) =>
-      logger.error(`Error saving the lights times: ${e}`),
-    );
-  }, [sync, requestedAt]);
+    sync
+      .changed(row)
+      .catch((e) => logger.error(`Error saving the lights times: ${e}`));
+  }, [sync, row]);
 
   useEffect(() => {
     if (!active) return;
-    const check = () =>
+    const check = () => {
       sync
         .check()
         .catch((e) => logger.error(`Error reading the lights times: ${e}`));
+    };
     const first = setTimeout(check, 2_000);
     const timer = setInterval(check, 10_000);
     return () => {

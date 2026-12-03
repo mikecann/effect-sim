@@ -32,17 +32,18 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
  * Saves one phone change at a time, always ending on the latest, and reports
- * Home Assistant's times when they change. `changed()` runs when the row
- * does, `check()` every 10 s.
+ * Home Assistant's times when they change. `changed(row)` runs whenever the
+ * row does, `check()` every 10 s.
  */
 export class ScheduleSync {
   state: SyncState = { kind: "idle" };
   /** The last change answered, so one isn't saved twice. */
   private answered: number | null = null;
+  /** The row as last delivered; undefined until the query loads. */
+  private row: ScheduleRow | undefined = undefined;
 
   constructor(
     private readonly deps: {
-      row: () => ScheduleRow | undefined;
       read: () => Promise<ScheduleReading | null>;
       write: (schedule: LightsSchedule) => Promise<void>;
       seen: (reading: ScheduleReading) => Promise<unknown>;
@@ -52,7 +53,12 @@ export class ScheduleSync {
   ) {}
 
   /** The row changed: save the phone's change if there's a new one. */
-  async changed() {
+  async changed(row: ScheduleRow | undefined) {
+    this.row = row;
+    return this.saveWaiting();
+  }
+
+  private async saveWaiting() {
     if (this.state.kind === "saving") return; // it re-reads the row when done
     for (let row = this.waiting(); row; row = this.waiting()) {
       const requestedAt = row.requestedAt;
@@ -75,13 +81,13 @@ export class ScheduleSync {
 
   /** Every 10 s: report Home Assistant's times if they differ from the row's. */
   async check() {
-    const row = this.deps.row();
+    const row = this.row;
     if (row === undefined || this.state.kind === "saving") return;
-    if (row?.status === "saving") return this.changed();
+    if (row?.status === "saving") return this.saveWaiting();
     const reading = await this.deps.read();
     // A save may have started while Home Assistant was answering.
     if (!reading || this.state.kind !== "idle") return;
-    const now = this.deps.row();
+    const now = this.row;
     if (now?.status === "saving") return;
     if (now && sameReading(now, reading)) return;
     await this.deps.seen(reading);
@@ -89,7 +95,7 @@ export class ScheduleSync {
 
   /** The row's change, if it's one HWIR hasn't answered yet. */
   private waiting() {
-    const row = this.deps.row();
+    const row = this.row;
     if (row?.status !== "saving" || row.requestedAt === null) return null;
     if (row.requestedAt === this.answered) return null;
     return { schedule: row.schedule, requestedAt: row.requestedAt };

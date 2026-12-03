@@ -221,6 +221,7 @@ export const lightsScheduleState = v.union(
   v.object({
     kind: v.literal("synced"),
     schedule: lightsScheduleValidator,
+    // eslint-disable-next-line machines/no-optional-on-machine-tables -- Home Assistant's next sunset is app data it may not know in any state; it only labels "Sunset" on the phone
     sunsetAt: v.union(v.number(), v.null()),
     seenAt: v.number(),
   }),
