@@ -43,13 +43,18 @@ export const helix3d = defineEffect({
       const midX = (min.x + max.x) * 0.5;
       const midY = (min.y + max.y) * 0.5;
       const midZ = (min.z + max.z) * 0.5;
-      // Normalise Y and Z radial extents so the cross-section reads circular
-      // even on a wide, shallow garden.
+      // Normalise Y and perpendicular horizontal extents so the cross-section
+      // stays circular on non-square X/Z layouts at any rotation angle.
+      const halfX = Math.max(0.25, (max.x - min.x) * 0.5);
       const halfY = Math.max(0.25, (max.y - min.y) * 0.5);
       const halfZ = Math.max(0.25, (max.z - min.z) * 0.5);
       const rad = (props.angle * Math.PI) / 180;
       const cosA = Math.cos(rad);
       const sinA = Math.sin(rad);
+      const halfPerp = Math.max(
+        0.25,
+        halfX * Math.abs(sinA) + halfZ * Math.abs(cosA),
+      );
       const twoPi = Math.PI * 2;
       const shift = f.ratio * props.speed;
 
@@ -61,7 +66,7 @@ export const helix3d = defineEffect({
         // Distance along the helix axis and perpendicular depth.
         const along = dx * cosA + dz * sinA;
         const perp = -dx * sinA + dz * cosA;
-        const phi = Math.atan2(dy / halfY, perp / halfZ);
+        const phi = Math.atan2(dy / halfY, perp / halfPerp);
         const phase = (phi / twoPi) * props.strands + along / props.pitch - shift;
         const [r, g, b] = sampleThreeColor(
           phase,

@@ -119,6 +119,7 @@ describe("sampleThreeColor", () => {
     const c3 = [0, 0, 255] as const;
     expect(sampleThreeColor(0, c1, c2, c3, 0)).toEqual([255, 0, 0]);
     expect(sampleThreeColor(1 / 3, c1, c2, c3, 0)).toEqual([0, 255, 0]);
+    expect(sampleThreeColor(4 / 3, c1, c2, c3, 0)).toEqual([0, 255, 0]);
     expect(sampleThreeColor(-1 / 3, c1, c2, c3, 0)).toEqual([0, 0, 255]);
     const sharp = sampleThreeColor(0.5, c1, c2, c3, 1);
     for (const ch of sharp) expect(ch).toBeGreaterThanOrEqual(0);
@@ -150,14 +151,17 @@ describe("3D spatial effects", () => {
     expect(f20).not.toEqual(f0);
   });
 
-  it("orbs3d blends additively over lower tracks without blacking out distant LEDs", async () => {
+  it("orbs3d renders cleanly over background without leaving stale trails across frames", async () => {
     const string = new BoxString(makeGardenGrid());
-    string.setAllPixels(10, 20, 40);
-    const [f0] = await runFrames(orbs3d, string, [15], { radius: 2.5 });
-    // Some LEDs are lit brightly by the orbs, while distant LEDs preserve the base colour.
+    const [f0, f45] = await runFrames(orbs3d, string, [0, 45], {
+      background: [10, 20, 40],
+      radius: 2.5,
+    });
+    // Some LEDs are lit brightly by the orbs, distant LEDs hold exact background, and moving orbs don't leave trails.
     expect(f0.some(([r, g, b]) => r > 60 || g > 60 || b > 80)).toBe(true);
     expect(f0.some(([r, g, b]) => r === 10 && g === 20 && b === 40)).toBe(true);
-    expect(f0.some(([r, g, b]) => r === 0 && g === 0 && b === 0)).toBe(false);
+    expect(f45.some(([r, g, b]) => r === 10 && g === 20 && b === 40)).toBe(true);
+    expect(f45).not.toEqual(f0);
   });
 
   it("handles degenerate zero-span bounds without NaN", async () => {

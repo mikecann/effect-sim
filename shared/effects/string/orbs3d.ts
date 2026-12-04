@@ -5,14 +5,15 @@ import { inspectableProps } from "../inspectableProps";
 import { distance } from "../../geometry/stringLayout";
 
 // Three glowing 3D coloured orbs weaving on smooth Lissajous orbits through the
-// real 3D volume of the house. Uses additive blending so lower tracks show
-// through outside the orbs and overlapping orbs mix brightly where they cross.
+// real 3D volume of the house, blended additively over a base background colour
+// so overlapping orbs mix brightly and moving orbs never leave stale trails.
 
 export const orbs3d = defineEffect({
   id: "orbs3d",
   name: "3D Orbiting Orbs",
   icon: "🔮",
   props: z.object({
+    background: inspectableProps.color,
     color1: inspectableProps.color,
     color2: inspectableProps.color,
     color3: inspectableProps.color,
@@ -24,6 +25,7 @@ export const orbs3d = defineEffect({
     intensity: inspectableProps.bounded(0.1, 3),
   }),
   defaults: {
+    background: [8, 24, 118],
     color1: [255, 180, 15],
     color2: [255, 20, 145],
     color3: [0, 235, 255],
@@ -74,26 +76,24 @@ export const orbs3d = defineEffect({
 
       for (let i = 0; i < string.ledCount; i++) {
         const pos = string.getPosition(i);
-        let addR = 0;
-        let addG = 0;
-        let addB = 0;
+        let r = props.background[0];
+        let g = props.background[1];
+        let b = props.background[2];
         for (const orb of orbs) {
           const d = distance(pos, orb.center);
           if (d >= props.radius) continue;
           // Smooth quadratic falloff for a glowing spherical spotlight look.
           const u = 1 - d / props.radius;
           const level = u * u * props.intensity;
-          addR += orb.color[0] * level;
-          addG += orb.color[1] * level;
-          addB += orb.color[2] * level;
+          r += orb.color[0] * level;
+          g += orb.color[1] * level;
+          b += orb.color[2] * level;
         }
-        if (addR <= 0 && addG <= 0 && addB <= 0) continue;
-        const [cr, cg, cb] = string.getPixel(i);
         string.setPixel(
           i,
-          Math.min(255, Math.round(cr + addR)),
-          Math.min(255, Math.round(cg + addG)),
-          Math.min(255, Math.round(cb + addB)),
+          Math.min(255, Math.round(r)),
+          Math.min(255, Math.round(g)),
+          Math.min(255, Math.round(b)),
         );
       }
     });
