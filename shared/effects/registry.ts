@@ -9,9 +9,12 @@ import { fillDark } from "./string/fillDark";
 import { fire } from "./string/fire";
 import { fireflies } from "./string/fireflies";
 import { fireworks } from "./string/fireworks";
+import { helix3d } from "./string/helix3d";
 import { lightning } from "./string/lightning";
 import { multiplyAll } from "./string/multiplyAll";
+import { orbs3d } from "./string/orbs3d";
 import { plasma } from "./string/plasma";
+import { plasma3d } from "./string/plasma3d";
 import { pulse } from "./string/pulse";
 import { radialPulse } from "./string/radialPulse";
 import { rainbowRandom } from "./string/rainbowRandom";
@@ -19,6 +22,7 @@ import { rainbowWave } from "./string/rainbowWave";
 import { setColor } from "./string/setColor";
 import { sparkle } from "./string/sparkle";
 import { twinkle } from "./string/twinkle";
+import { vortex3d } from "./string/vortex3d";
 import { wipe } from "./string/wipe";
 import { toggle } from "./switch/toggle";
 import { turnOff } from "./switch/turnOff";
@@ -51,6 +55,10 @@ export const stringEffects = [
   wipe,
   radialPulse,
   fillDark,
+  vortex3d,
+  helix3d,
+  plasma3d,
+  orbs3d,
 ] as const satisfies ReadonlyArray<StringEffect>;
 
 export const switchEffects = [
