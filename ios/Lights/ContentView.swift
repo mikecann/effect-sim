@@ -26,6 +26,9 @@ struct ContentView: View {
                         store.togglePower()
                     }
                     brightnessCard
+                    if let schedule = store.schedule {
+                        ScheduleCard(schedule: schedule)
+                    }
                     modesCard
                 }
                 .padding(.horizontal, 20)

@@ -18,6 +18,7 @@ import type * as editors from "../editors.js";
 import type * as functions from "../functions.js";
 import type * as hwir from "../hwir.js";
 import type * as hwirPresence from "../hwirPresence.js";
+import type * as lightsSchedule from "../lightsSchedule.js";
 import type * as machines from "../machines.js";
 import type * as machinesViewer from "../machinesViewer.js";
 import type * as mapping from "../mapping.js";
@@ -44,6 +45,7 @@ declare const fullApi: ApiFromModules<{
   functions: typeof functions;
   hwir: typeof hwir;
   hwirPresence: typeof hwirPresence;
+  lightsSchedule: typeof lightsSchedule;
   machines: typeof machines;
   machinesViewer: typeof machinesViewer;
   mapping: typeof mapping;
