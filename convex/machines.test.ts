@@ -108,6 +108,25 @@ describe("displayControl", () => {
       settings: { isOn: false },
     });
   });
+
+  test("a NaN brightness keeps the brightness it had", async () => {
+    const { t, projectId, display, boot } = await setup();
+    await boot();
+    await t.mutation(api.display.request, {
+      token: tokens.remote,
+      projectId,
+      brightness: 0.4,
+    });
+    await t.mutation(api.display.request, {
+      token: tokens.remote,
+      projectId,
+      brightness: NaN,
+    });
+    expect(
+      (await display())?.settings.brightness,
+      "a NaN brightness got past clamp01 to the lights, where it dims every pixel to black",
+    ).toBe(0.4);
+  });
 });
 
 describe("hwirPresence", () => {

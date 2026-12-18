@@ -89,6 +89,11 @@ export class ProjectSyncModel {
   constructor(
     private readonly project: ProjectModel,
     private readonly send: (changes: SyncChange[]) => Promise<SyncResult>,
+    /**
+     * The project's rows as the Convex client has them right now (its local
+     * query result), or undefined. See settle.
+     */
+    private readonly readServerData?: () => ProjectData | undefined,
   ) {
     makeObservable<ProjectSyncModel, "setStatus">(this, {
       status: observable,
@@ -293,7 +298,10 @@ export class ProjectSyncModel {
     if (this.closed) return this.drainOutbox();
     const changes = this.takeBatch();
     if (changes.length === 0) {
-      if (this.status.kind !== "error") this.setStatus({ kind: "saved" });
+      // Nothing differs from the server's rows, so nothing is unsaved, even
+      // after a batch failed (its edits were put back or went elsewhere).
+      this.failures = 0;
+      this.setStatus({ kind: "saved" });
       return;
     }
     const sent = new Map<string, string | null>();
@@ -365,14 +373,25 @@ export class ProjectSyncModel {
   /** A batch's answer: the sent rows are now the base, and refused ones go back to the server's. */
   private settle(sent: Map<string, string | null>, result: SyncResult) {
     this.inFlight = null;
+    // The server's rows as they are now, for refused rows to go back to and
+    // for rows the server repaired (a trimmed segment, a moved child, props
+    // it doesn't keep). Not this.server: Convex resolves the mutation before
+    // React hands applyServerData the new data, so that's from before the
+    // batch, and merging it would put back what was just saved and remove
+    // rows just created. The client's own copy already has the batch in.
+    // Without one, the next applyServerData does the merge.
+    const fresh = this.closed ? undefined : this.readServerData?.();
+    if (fresh) this.server = fresh;
+    const outcomes = [...result.skipped, ...result.rejected];
     const refused = new Set(
-      [...result.skipped, ...result.rejected].map((r) =>
-        rowId(r.table as EditorTable, r.key),
-      ),
+      outcomes.map((r) => rowId(r.table as EditorTable, r.key)),
     );
     for (const [id, json] of sent) {
       if (id === "projects") {
-        this.baseProject = json;
+        // The server reports a refused project change with an empty key.
+        if (outcomes.some((r) => r.table === "projects") && !this.closed)
+          this.revertProject(json);
+        else this.baseProject = json;
         continue;
       }
       if (refused.has(id)) {
@@ -386,11 +405,21 @@ export class ProjectSyncModel {
         this.seen.add(id);
       }
     }
-    this.lastProblems = [...result.skipped, ...result.rejected];
-    if (this.closed) return;
-    // The server may have repaired rows we sent (a trimmed segment, a moved
-    // child); take its version of any row with no newer edits.
-    this.mergeServer();
+    this.lastProblems = outcomes;
+    if (!fresh) return;
+    // The project's own row isn't in that data (this.serverProject may be
+    // from before the batch), and the server stores a project change as
+    // sent, so the project is left to applyServerData.
+    this.mergeServer({ skipProject: true });
+  }
+
+  /** A refused project change: back to the server's, unless it was edited again since. */
+  private revertProject(sentJson: string | null) {
+    if (!this.serverProject) return;
+    const server = projectFields(this.serverProject);
+    const editedSince = this.localProjectJson() !== sentJson;
+    this.baseProject = stableStringify(server);
+    if (!editedSince) this.project.doc = { ...this.project.doc, ...server };
   }
 
   /**
@@ -433,7 +462,7 @@ export class ProjectSyncModel {
   }
 
   /** Takes the server's version of every row that has no unsaved edits. */
-  private mergeServer() {
+  private mergeServer({ skipProject = false } = {}) {
     const server = this.serverRows();
     const local = this.localRows();
     for (const id of new Set([
@@ -463,7 +492,7 @@ export class ProjectSyncModel {
       if (localJson !== serverRow?.json) this.adopt(id, serverRow);
     }
 
-    if (this.serverProject && !this.inFlight?.has("projects")) {
+    if (this.serverProject && !skipProject && !this.inFlight?.has("projects")) {
       const serverJson = stableStringify(projectFields(this.serverProject));
       if (
         this.baseProject === null ||

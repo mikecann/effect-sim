@@ -1,6 +1,8 @@
-import { useMemo } from "react";
+import { useState } from "react";
 import { Button, Modal, Stack, TextInput } from "@mantine/core";
 import { useApp } from "../common/AppContext";
+
+const DEFAULT_NAME = "New Playlist";
 
 export default function NewPlaylistModal({
   opened,
@@ -11,10 +13,16 @@ export default function NewPlaylistModal({
 }) {
   const appModel = useApp();
   const project = appModel.getProject();
-  const newPlaylist = useMemo(
-    () => project.newPlaylist({ name: "New Playlist" }),
-    [project],
-  );
+  // Just the name until Create: the modal stays mounted, so a playlist made
+  // up front would be the same one every time it opens.
+  const [name, setName] = useState(DEFAULT_NAME);
+
+  const create = () => {
+    if (!name.trim()) return;
+    project.addPlaylist(project.newPlaylist({ name }));
+    setName(DEFAULT_NAME);
+    onClose();
+  };
 
   return (
     <Modal
@@ -26,25 +34,17 @@ export default function NewPlaylistModal({
       <Stack gap="sm">
         <TextInput
           label="Playlist Name"
-          value={newPlaylist.name}
+          value={name}
           autoFocus
-          onChange={(e) => newPlaylist.setName(e.currentTarget.value)}
+          onChange={(e) => setName(e.currentTarget.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && newPlaylist.name) {
+            if (e.key === "Enter" && name.trim()) {
               e.preventDefault();
-              project.addPlaylist(newPlaylist);
-              onClose();
+              create();
             }
           }}
         />
-        <Button
-          disabled={!newPlaylist.name}
-          onClick={() => {
-            if (!newPlaylist.name.trim()) return;
-            project.addPlaylist(newPlaylist);
-            onClose();
-          }}
-        >
+        <Button disabled={!name.trim()} onClick={create}>
           Create Playlist
         </Button>
       </Stack>

@@ -56,10 +56,12 @@ export class SequenceTrackUIModel {
     const container = this.sequenceUI.containerRef?.current;
     if (!container) return;
     const xWithinTrack = clientX - trackRect.left + container.scrollLeft;
+    // At most the last frame: an event added at numFrames would start where
+    // it ends, and the server refuses the whole sequence for it.
     const frameAtClick = Math.max(
       0,
       Math.min(
-        this.sequenceNumFrames,
+        this.sequenceNumFrames - 1,
         Math.round(xWithinTrack / this.frameWidth),
       ),
     );

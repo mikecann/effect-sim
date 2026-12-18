@@ -83,7 +83,7 @@ export function PlaylistRow({ playlist }: PlaylistRowProps) {
               e.stopPropagation();
               const confirmed = await confirm({
                 title: "Delete Playlist",
-                content: `Are you sure you want to delete "${name}"?`,
+                content: `Are you sure you want to delete "${playlist.name}"?`,
                 confirmButton: "Delete",
                 confirmButtonColor: "red",
               });

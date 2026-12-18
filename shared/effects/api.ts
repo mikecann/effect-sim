@@ -146,22 +146,38 @@ export class FrameCatchUp {
   }
 
   private slice() {
-    // In one action, as a frame's autoruns would be, so the strings' computed
-    // values (a virtual string's pixels) are worked out once, not per LED.
-    runInAction(() => {
-      for (let ran = 0; ran < SLICE_FRAMES; ran++) {
-        let first: CatchUpTask | null = null;
-        for (const task of this.tasks)
-          if (!task.cancelled && task.next <= task.to)
-            if (!first || FrameCatchUp.before(task, first)) first = task;
-        if (!first) break;
-        first.run(first.next);
-        first.next++;
-      }
-    });
-    this.tasks = this.tasks.filter((t) => !t.cancelled && t.next <= t.to);
-    if (this.tasks.length > 0) this.later(() => this.slice());
-    else this.scheduled = false;
+    try {
+      // In one action, as a frame's autoruns would be, so the strings'
+      // computed values (a virtual string's pixels) are worked out once, not
+      // per LED.
+      runInAction(() => {
+        for (let ran = 0; ran < SLICE_FRAMES; ran++) {
+          let first: CatchUpTask | null = null;
+          for (const task of this.tasks)
+            if (!task.cancelled && task.next <= task.to)
+              if (!first || FrameCatchUp.before(task, first)) first = task;
+          if (!first) break;
+          const task = first;
+          try {
+            task.run(task.next);
+          } catch (error) {
+            // Its effect starts over from what it last ran on the next frame,
+            // so one broken frame throws once a tick, not once per frame of
+            // a replay.
+            task.cancelled = true;
+            throw error;
+          }
+          task.next++;
+        }
+      });
+    } finally {
+      // Even when an effect threw, or `scheduled` would stay true and no
+      // later effect's frames would ever run. The error still goes up (HWIR
+      // exits on it and its supervisor restarts it).
+      this.tasks = this.tasks.filter((t) => !t.cancelled && t.next <= t.to);
+      if (this.tasks.length > 0) this.later(() => this.slice());
+      else this.scheduled = false;
+    }
   }
 }
 

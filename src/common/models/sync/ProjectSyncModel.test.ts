@@ -49,14 +49,14 @@ type Pending = {
   reject: (e: unknown) => void;
 };
 
-const setup = () => {
+const setup = (readServerData?: () => ProjectData | undefined) => {
   const project = new ProjectModel(projectDoc);
   const calls: Pending[] = [];
   const send = (changes: SyncChange[]) =>
     new Promise<SyncResult>((resolve, reject) =>
       calls.push({ changes, resolve, reject }),
     );
-  const sync = new ProjectSyncModel(project, send);
+  const sync = new ProjectSyncModel(project, send, readServerData);
   sync.start();
   sync.applyServerData(
     data(folder("a", "A"), folder("b", "B")),
@@ -120,6 +120,124 @@ describe("ProjectSyncModel", () => {
     await tick(0);
     expect(sync.status).toEqual({ kind: "saved" });
     expect(sync.hasUnsavedChanges()).toBe(false);
+  });
+
+  it("keeps what it just saved until the server's new data arrives", async () => {
+    const { project, calls, label } = setup();
+    const a = project.findNode("a");
+    if (a?.kind !== "folder") throw new Error("no a");
+    a.setLabel("A1");
+    const c = project.createFolderNode({ label: "C" });
+    await tick(SYNC_DEBOUNCE_MS);
+    expect(calls).toHaveLength(1);
+    // Convex resolves the mutation before React hands the syncer the
+    // queries' new data, so the answer arrives with the old data still in.
+    calls[0]?.resolve(ok(2));
+    await tick(0);
+    expect(
+      label("a"),
+      "a saved edit was put back to the server's pre-save data when the answer came",
+    ).toBe("A1");
+    expect(
+      project.findNode(c.key),
+      "a row just created was removed (and later re-made as a new object) when the answer came",
+    ).toBe(c);
+  });
+
+  it("takes a row the server repaired from the client's own copy when the answer comes", async () => {
+    // What the Convex client holds once the batch is in: the server kept
+    // the label its own way (as it trims segments or drops props).
+    const client: { data?: ProjectData } = {};
+    const { project, calls, label } = setup(() => client.data);
+    const a = project.findNode("a");
+    if (a?.kind !== "folder") throw new Error("no a");
+    a.setLabel("A1");
+    await tick(SYNC_DEBOUNCE_MS);
+    client.data = data(
+      folder("a", "A1 as the server keeps it"),
+      folder("b", "B"),
+    );
+    calls[0]?.resolve(ok(1));
+    await tick(0);
+    expect(
+      label("a"),
+      "a row the server stored differently wasn't taken, so the editor kept showing what it sent",
+    ).toBe("A1 as the server keeps it");
+    await tick(SYNC_DEBOUNCE_MS * 2);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("keeps a saved project change while the client's data has no project row", async () => {
+    const client: { data?: ProjectData } = {};
+    const { project, calls } = setup(() => client.data);
+    project.setName("Shed");
+    await tick(SYNC_DEBOUNCE_MS);
+    client.data = data(folder("a", "A"), folder("b", "B"));
+    calls[0]?.resolve(ok(1));
+    await tick(0);
+    expect(
+      project.name,
+      "a saved project name went back to the old one when the answer came",
+    ).toBe("Shed");
+    await tick(SYNC_DEBOUNCE_MS * 2);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("puts a refused row back as the server has it now, not as it was", async () => {
+    const client: { data?: ProjectData } = {};
+    const { project, calls, label } = setup(() => client.data);
+    const b = project.findNode("b");
+    if (b?.kind !== "folder") throw new Error("no b");
+    b.setLabel("B1");
+    await tick(SYNC_DEBOUNCE_MS);
+    // Meanwhile another tab deleted b, and b was edited again here.
+    b.setLabel("B2");
+    client.data = data(folder("a", "A"));
+    calls[0]?.resolve({
+      ...ok(0),
+      skipped: [{ table: "nodes", key: "b", reason: "It was deleted." }],
+    });
+    await tick(0);
+    expect(
+      label("b"),
+      "a row deleted elsewhere was kept (from the old data) and sent again",
+    ).toBeUndefined();
+    await tick(SYNC_DEBOUNCE_MS * 2);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("puts a refused project change back as the server has it", async () => {
+    const { project, calls } = setup();
+    project.setName("Shed");
+    await tick(SYNC_DEBOUNCE_MS);
+    expect(calls).toHaveLength(1);
+    calls[0]?.resolve({
+      ...ok(0),
+      rejected: [{ table: "projects", key: "", reason: "Not allowed." }],
+    });
+    await tick(0);
+    expect(project.name).toBe("House");
+    await tick(SYNC_DEBOUNCE_MS * 2);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("says saved when nothing is left to send after a failed batch", async () => {
+    const { project, sync, calls } = setup();
+    const a = project.findNode("a");
+    if (a?.kind !== "folder") throw new Error("no a");
+    a.setLabel("A1");
+    await tick(SYNC_DEBOUNCE_MS);
+    calls[0]?.reject(new Error("Server Error"));
+    await tick(0);
+    expect(sync.status.kind).toBe("error");
+    // Put back as the server has it: there's nothing to save now.
+    a.setLabel("A");
+    await tick(SYNC_DEBOUNCE_MS);
+    expect(calls).toHaveLength(1);
+    expect(
+      sync.status,
+      "the status stayed 'Not saved' with nothing left to save, and Retry did nothing",
+    ).toEqual({ kind: "saved" });
   });
 
   it("saveNow sends without waiting for the debounce and resolves once saved", async () => {

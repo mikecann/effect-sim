@@ -115,6 +115,14 @@ describe("positions for effects", () => {
     });
     expect(boundsOf([null])).toBeNull();
   });
+
+  it("ignores a point that isn't finite, so one bad LED can't flatten the house's box", () => {
+    const bounds = boundsOf([p(0, 0, 0), p(NaN, 2, Infinity), p(10, 4, 0)]);
+    expect(
+      bounds,
+      "a NaN or infinite position spread into the bounds, which makes every LED's normalised position 0.5 or 0",
+    ).toEqual({ min: p(0, 0, 0), max: p(10, 4, 0) });
+  });
 });
 
 describe("degenerate paths", () => {

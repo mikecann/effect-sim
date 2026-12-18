@@ -526,6 +526,8 @@ export const fillBlocks = async (args: {
   minutes?: number;
   maxRounds?: number;
   log: (line: string) => void;
+  /** Saves `decoded` after each round, so a photo or ack that fails part-way keeps what's placed. */
+  save?: () => void;
 }): Promise<BlockFillReport> => {
   const {
     decoded,
@@ -557,6 +559,11 @@ export const fillBlocks = async (args: {
     shotMs += Date.now() - t;
     frames++;
     return path;
+  };
+  const saveProgress = () => {
+    fill.recount();
+    writeFileSync(join(dir, "history.json"), JSON.stringify(fill.history));
+    args.save?.();
   };
   const offs: string[] = [];
   const takeOff = async () =>
@@ -657,9 +664,9 @@ export const fillBlocks = async (args: {
     log(
       `Round ${rounds}: ${blocks.length} blocks lit in ${sets.length} frames, ${files.flat().length + Math.max(...reps)} photos (${((Date.now() - roundStarted) / 1000).toFixed(1)} s): ${counts.found} LEDs placed, ${counts.hidden} hidden${counts.unclear ? `, ${counts.unclear} unclear` : ""}; ${fill.todo()} to go.`,
     );
+    saveProgress();
   }
-  fill.recount();
-  writeFileSync(join(dir, "history.json"), JSON.stringify(fill.history));
+  saveProgress();
   for (const key of args.keys) {
     if (fill.scattered.includes(key)) continue;
     const c = fill.counts(key);

@@ -590,8 +590,8 @@ program
           repeats: Number(opts.repeats),
           minutes: Number(opts.minutes),
           log,
+          save: () => writeDecoded(runDir, decoded as Decoded),
         });
-        writeDecoded(runDir, decoded as Decoded);
         await py.call("draw", {
           photo: join(
             runDir,

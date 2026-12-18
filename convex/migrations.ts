@@ -2,6 +2,7 @@ import { internalMutation, internalQuery } from "./_generated/server";
 import type { DatabaseReader, DatabaseWriter } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { findRowProblem } from "./editorSync";
+import { playbackOf } from "./displayControl";
 
 // The Nov 2026 rebuild's data migration (docs/rebuild-plan.md, "Cutover").
 // Run it with `npx convex run migrations:run`, check it with
@@ -330,7 +331,8 @@ export const check = internalQuery({
       if (control) {
         counts.displayControls++;
         counts.references++;
-        const { mode } = control.state.settings;
+        // While mapping, the playlist or sequence it goes back to.
+        const mode = playbackOf(control.state.settings);
         const found =
           mode.kind === "playlist"
             ? playlistKeys.has(mode.id)

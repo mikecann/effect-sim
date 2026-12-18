@@ -54,18 +54,23 @@ export class HardwareInterfaceRuntimeModel {
       ws.binaryType = "arraybuffer";
       this.socket = ws;
 
+      // Each handler checks it's still this model's socket: a replaced one
+      // closing late mustn't mark the new one closed.
       ws.onopen = () => {
+        if (this.socket !== ws) return;
         this.setStatus("open");
         this.setLastError(null);
       };
 
       ws.onclose = (ev: CloseEvent) => {
+        if (this.socket !== ws) return;
         this.setStatus("closed");
         this.setLastError(`Closed: code=${ev.code} reason='${ev.reason}'`);
         // No retry logic here
       };
 
       ws.onerror = (ev: Event) => {
+        if (this.socket !== ws) return;
         const errorMessage =
           ev instanceof ErrorEvent ? ev.message : "unknown error";
         this.setLastError(`Error: ${String(errorMessage)}`);

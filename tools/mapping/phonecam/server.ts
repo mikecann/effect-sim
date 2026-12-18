@@ -183,10 +183,21 @@ Bun.serve({
       if (said) ws.send(JSON.stringify({ type: "say", ...said }));
     },
     message(ws, raw) {
-      const msg = JSON.parse(String(raw)) as PhoneInfo & {
-        type: string;
-        id?: number;
-      };
+      // Only the phone connected now: a socket it replaced can't fail or
+      // answer its requests.
+      if (ws !== phone) return;
+      let parsed: unknown = null;
+      try {
+        parsed = JSON.parse(String(raw));
+      } catch {
+        // Not JSON: dropped below.
+      }
+      // A throw here would stop the server, and the capture with it.
+      if (typeof parsed !== "object" || parsed === null) {
+        console.warn("phonecam: ignored a message that isn't a JSON object");
+        return;
+      }
+      const msg = parsed as PhoneInfo & { type: string; id?: number };
       if (msg.type === "info") {
         info = msg;
         console.log("phone:", JSON.stringify(msg));
@@ -194,14 +205,22 @@ Bun.serve({
         pendingCommands.get(msg.id)?.(msg);
         pendingCommands.delete(msg.id);
       } else if (msg.type === "reply") {
-        const text = String(msg.text ?? "").trim().slice(0, MAX_TEXT);
+        const text = (typeof msg.text === "string" ? msg.text : "")
+          .trim()
+          .slice(0, MAX_TEXT);
         if (!text) return;
         replies.push({ id: nextReplyId++, text, at: Date.now() });
         if (replies.length > 200) replies.shift();
         console.log("reply:", text);
         for (const wake of [...replyWaiters]) wake();
       } else if (msg.type === "snapError" && msg.id !== undefined) {
-        pendingSnaps.get(msg.id)?.reject(new Error(String(msg.error)));
+        pendingSnaps
+          .get(msg.id)
+          ?.reject(
+            new Error(
+              typeof msg.error === "string" ? msg.error : "The phone couldn't snap.",
+            ),
+          );
         pendingSnaps.delete(msg.id);
       }
     },
